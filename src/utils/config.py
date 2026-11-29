@@ -40,7 +40,8 @@ class Config:
     """Application configuration management"""
 
     GOOGLE_API_KEY = None
-    DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+    # Override with GEMINI_MODEL (env var or Streamlit secret). 2.5 Flash reroutes to 3.5 Flash-Lite on 2026-12-01.
+    DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
     PAGE_TITLE = "Pokemon VGC Analysis"
     PAGE_ICON = "⚔️"

@@ -923,7 +923,7 @@ class ArticleScraper:
                     elements = soup.select(selector)
                     logger.info(f"Trying Hatenablog selector: {selector} - found {len(elements)} elements")
                     for element in elements:
-                        text_content = element.get_text(separator=" ", strip=True)
+                        text_content = element.get_text(separator="\n", strip=True)
                         if len(text_content) > 200:  # Minimum length threshold
                             # Score this content for VGC relevance
                             content_score = self._calculate_content_score(text_content)
@@ -938,7 +938,7 @@ class ArticleScraper:
             
             if best_content and best_score > 20:  # FIXED: Reduced from 30 to 20 for better compatibility
                 # Extract and clean the content
-                text = best_content.get_text(separator=" ", strip=True)
+                text = best_content.get_text(separator="\n", strip=True)
                 
                 # Specialized Hatenablog text cleaning
                 text = self._clean_hatenablog_content_specialized(text)
@@ -953,7 +953,7 @@ class ArticleScraper:
             
             for element in all_potential_elements:
                 try:
-                    text = element.get_text(separator=" ", strip=True)
+                    text = element.get_text(separator="\n", strip=True)
                     if len(text) > 250:  # FIXED: Reduced from 300 to 250 for better compatibility
                         content_score = self._calculate_content_score(text)
                         if content_score > 40:  # FIXED: Reduced from 60 to 40 for broader compatibility
@@ -985,7 +985,7 @@ class ArticleScraper:
             r"プロフィール.*?",
             r"読者になる.*?",
             r"購読する.*?",
-            r"スター.*?",
+            r"スターを付け",  # not スターミー (Starmie)
             r"ブックマーク.*?",
             r"コメント.*?を書く",
             r"シェア.*?",
@@ -1026,8 +1026,9 @@ class ArticleScraper:
                 
             # Skip lines matching removal patterns
             should_skip = False
-            for pattern in hatenablog_removal_patterns:
-                if re.search(pattern, line, re.IGNORECASE):
+            # Only short lines can be UI chrome; anchored so article lines that merely mention a word survive.
+            for pattern in hatenablog_removal_patterns if len(line) <= 40 else ():
+                if re.match(pattern, line, re.IGNORECASE):
                     should_skip = True
                     break
             

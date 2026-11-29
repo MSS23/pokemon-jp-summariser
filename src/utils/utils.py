@@ -958,9 +958,10 @@ def create_pokepaste(pokemon_team: List[Dict], team_name: str = "VGC Team") -> s
             lines.append(f"Tera Type: {tera_type}")
 
         # EVs: prefer the "252/0/4/..." string, fall back to the ev_spread dict
+        # Champions Stat Points skip the EV parser: it rounds to multiples of 4 and would corrupt them
         ev_dict = {}
         evs = field(pokemon, "evs")
-        if evs:
+        if evs and pokemon.get("stat_system") != "SP":
             ev_dict, _ = safe_parse_ev_spread(evs)
         if not any(ev_dict.values()) and isinstance(pokemon.get("ev_spread"), dict):
             ev_dict = {short: pokemon["ev_spread"].get(long, 0) for long, short in long_stat_names.items()}

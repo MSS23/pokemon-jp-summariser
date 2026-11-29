@@ -11,6 +11,7 @@ from PIL import Image
 from typing import Dict, List, Optional, Any
 from urllib.parse import urljoin
 from google.genai import types
+from core.schema import SPREAD_LIMITS
 from .utils import assert_public_url, SAFE_HOOKS
 from .config import EV_STAT_TRANSLATIONS, NATURE_TRANSLATIONS, ABILITY_TRANSLATIONS, MOVE_NAME_TRANSLATIONS
 
@@ -359,9 +360,17 @@ def encode_image_for_gemini(
     return {"mime_type": f"image/{format_type.lower()}", "data": image_data}
 
 
-def get_vision_analysis_prompt() -> str:
+_CHAMPIONS_VISION_NOTE = '''
+**POKEMON CHAMPIONS (this article): spreads are Stat Points, not EVs.**
+- Each stat is 0-32 and the total is at most 66 (e.g. "32/0/0/2/21/11"). Values need not be multiples of 4.
+- Articles may still label them 努力値. Report the numbers exactly as shown; do not convert them to EVs.
+- There is no Terastallization in Champions.
+'''
+
+
+def get_vision_analysis_prompt(champions: bool = False) -> str:
     """Get the comprehensive vision analysis prompt optimized for Japanese Pokemon team cards"""
-    return '''
+    prompt = '''
 🎯 ULTRA-ENHANCED JAPANESE POKEMON TEAM CARD ANALYSIS (2025):
 Extract complete Pokemon team data from Japanese VGC team cards with maximum precision on EV spreads.
 
@@ -504,6 +513,7 @@ CRITICAL ISSUES: [List any major problems]
 5. **Multiple Pokemon with identical EV spreads indicates generation** - recheck your extraction carefully
 6. **Prefer "no data found" over potentially wrong data** - accuracy is more important than completeness
 '''
+    return prompt + _CHAMPIONS_VISION_NOTE if champions else prompt
 
 
 def get_screenshot_analysis_prompt() -> str:
@@ -737,7 +747,8 @@ POKEPASTE READINESS:
 '''
 
 
-def analyze_image_with_vision(image_data: str, image_format: str, client, model_name: str = "gemini-2.5-flash") -> str:
+def analyze_image_with_vision(image_data: str, image_format: str, client, model_name: str = "gemini-3.8-flash",
+                             champions: bool = False) -> str:
     """Analyze a single image using Gemini Vision"""
     try:
         # Prepare image for Gemini (inline_data format for new google-genai SDK)
@@ -748,7 +759,7 @@ def analyze_image_with_vision(image_data: str, image_format: str, client, model_
             )
         )
 
-        vision_prompt = get_vision_analysis_prompt()
+        vision_prompt = get_vision_analysis_prompt(champions)
 
         # Generate response using vision client
         response = client.models.generate_content(
@@ -765,7 +776,7 @@ def analyze_image_with_vision(image_data: str, image_format: str, client, model_
         return f"Vision analysis error: {str(e)}"
 
 
-def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str, Any]]:
+def extract_ev_spreads_from_image_analysis(image_analysis: str, champions: bool = False) -> List[Dict[str, Any]]:
     """Enhanced EV spread extraction with comprehensive Japanese pattern recognition and calculated stat format"""
     ev_spreads = []
     
@@ -800,7 +811,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
                         continue
             
             if valid_stats >= 4:
-                spread_dict = _create_ev_spread_dict(ev_values, "calculated_stat_format", f"calc_format_{len(stat_groups)}_stats")
+                spread_dict = _create_ev_spread_dict(ev_values, "calculated_stat_format", f"calc_format_{len(stat_groups)}_stats", champions)
                 if spread_dict:
                     ev_spreads.append(spread_dict)
     
@@ -815,7 +826,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
         for match in matches:
             ev_values = [int(x) for x in match.groups()]
             if len(ev_values) == 6:
-                spread_dict = _create_ev_spread_dict(ev_values, "slash_format", match.group())
+                spread_dict = _create_ev_spread_dict(ev_values, "slash_format", match.group(), champions)
                 if spread_dict:
                     ev_spreads.append(spread_dict)
     
@@ -839,7 +850,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
         for match in matches:
             ev_values = [int(x) for x in match.groups()]
             if len(ev_values) == 6:
-                spread_dict = _create_ev_spread_dict(ev_values, "space_format", match.group())
+                spread_dict = _create_ev_spread_dict(ev_values, "space_format", match.group(), champions)
                 if spread_dict:
                     ev_spreads.append(spread_dict)
     
@@ -860,7 +871,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
         for match in matches:
             ev_values = [int(x) for x in match.groups()]
             if len(ev_values) == 6:
-                spread_dict = _create_ev_spread_dict(ev_values, "japanese_table_format", match.group())
+                spread_dict = _create_ev_spread_dict(ev_values, "japanese_table_format", match.group(), champions)
                 if spread_dict:
                     ev_spreads.append(spread_dict)
     
@@ -881,7 +892,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
         for match in matches:
             ev_values = [int(x) for x in match.groups()]
             if len(ev_values) == 6:
-                spread_dict = _create_ev_spread_dict(ev_values, "japanese_format", match.group())
+                spread_dict = _create_ev_spread_dict(ev_values, "japanese_format", match.group(), champions)
                 if spread_dict:
                     ev_spreads.append(spread_dict)
     
@@ -915,7 +926,7 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
             individual_stats['special_defense'],
             individual_stats['speed']
         ]
-        spread_dict = _create_ev_spread_dict(ev_values, "individual_stats", str(individual_stats))
+        spread_dict = _create_ev_spread_dict(ev_values, "individual_stats", str(individual_stats), champions)
         if spread_dict:
             ev_spreads.append(spread_dict)
     
@@ -925,12 +936,24 @@ def extract_ev_spreads_from_image_analysis(image_analysis: str) -> List[Dict[str
     return ev_spreads
 
 
-def _create_ev_spread_dict(ev_values: List[int], format_type: str, raw_match: str) -> Dict[str, Any]:
-    """Create and validate EV spread dictionary with ultra-strict validation"""
+def _create_ev_spread_dict(ev_values: List[int], format_type: str, raw_match: str,
+                           champions: bool = False) -> Dict[str, Any]:
+    """Create and validate EV spread dictionary with ultra-strict validation.
+
+    champions=True validates Pokemon Champions Stat Points (<=32 per stat, <=66 total, any integer).
+    """
     if len(ev_values) != 6:
         return None
     
     total = sum(ev_values)
+
+    if champions:
+        stat_max, total_max = SPREAD_LIMITS["SP"]
+        if total == 0 or total > total_max or any(v < 0 or v > stat_max for v in ev_values):
+            return None
+        reliable = format_type in ["slash_format", "japanese_format", "space_format", "japanese_table_format"]
+        return _spread_dict(ev_values, total, "high" if reliable and total >= 60 else "medium" if reliable else "low",
+                            format_type, raw_match, "SP")
     
     # ULTRA-STRICT validation to prevent AI generation
     if total > 508:  # Definitely not EVs
@@ -991,6 +1014,12 @@ def _create_ev_spread_dict(ev_values: List[int], format_type: str, raw_match: st
         elif confidence == "low":
             confidence = "medium"
     
+    return _spread_dict(ev_values, total, confidence, format_type, raw_match, "EV")
+
+
+def _spread_dict(ev_values: List[int], total: int, confidence: str, format_type: str, raw_match: str,
+                 stat_system: str) -> Dict[str, Any]:
+    non_zero_values = [ev for ev in ev_values if ev > 0]
     return {
         "hp": ev_values[0],
         "attack": ev_values[1],
@@ -1004,6 +1033,7 @@ def _create_ev_spread_dict(ev_values: List[int], format_type: str, raw_match: st
         "format_type": format_type,
         "raw_match": raw_match[:100],  # Store first 100 chars of original match
         "is_valid": True,
+        "stat_system": stat_system,
         "validation_notes": f"Total: {total}, Non-zero stats: {len(non_zero_values)}, Format: {format_type}"
     }
 

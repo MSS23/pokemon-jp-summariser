@@ -3,7 +3,8 @@
 Paste a Japanese Pokémon VGC team report (note.com, Hatena Blog, liberty-note.com, or any public blog) and get it back in English:
 
 - the team as a **Showdown-importable paste** (item, ability, Tera type, nature, EVs, moves), with a copy button
-- EV spreads, plus the author's reasoning for them ("survives X", "outspeeds Y") translated with full stat names
+- works for both **Pokémon Champions** (Stat Points 32/66, Mega Evolution, no Tera) and **Scarlet/Violet** (EVs 252/508, Tera). Gemini sets a `game` field and the cards, bars and paste follow it
+- EV / Stat Point spreads, plus the author's reasoning for them ("survives X", "outspeeds Y") translated with full stat names
 - team strategy, strengths/weaknesses, synergies and a full English translation of the article
 - downloadable translation and paste `.txt` files
 
@@ -24,7 +25,7 @@ Open http://localhost:8501, paste a Gemini API key from [Google AI Studio](https
 | Setting | Where | Default | Purpose |
 |---|---|---|---|
 | Gemini API key | Sidebar (per user) | none | Required. Each user brings their own. |
-| `GEMINI_MODEL` | env var or `.streamlit/secrets.toml` | `gemini-2.5-flash` | Model used for text and image analysis. Change it here when Google retires a model. |
+| `GEMINI_MODEL` | env var or `.streamlit/secrets.toml` | `gemini-3.8-flash` | Model used for text and image analysis. Change it here when Google retires a model. The app sends no `temperature`/`top_p`/`top_k` (newer Gemini models reject them). |
 
 ## Deploy (Streamlit Community Cloud)
 
@@ -45,7 +46,7 @@ Point a new app at this repo with `app.py` as the entry file. Cloud installs `re
 .venv/Scripts/ruff check .
 ```
 
-Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config and the name-correction rules.
+Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config, the name-correction rules, and Champions Stat Point handling (validation and the image fallback). GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on every pull request and on pushes to `main`.
 
 ## Status of the old compliance docs
 

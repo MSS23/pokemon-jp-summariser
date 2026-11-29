@@ -16,7 +16,7 @@ analyzer = GeminiVGCAnalyzer()
 
 Initializes the analyzer with:
 - Gemini API configuration
-- Text and vision models (`GEMINI_MODEL`, default `gemini-2.5-flash`)
+- Text and vision models (`GEMINI_MODEL`, default `gemini-3.8-flash`)
 - Generation config optimized for VGC analysis
 - Helper components (scraper, validator)
 
@@ -35,13 +35,15 @@ Analyzes VGC article content and returns comprehensive team analysis.
 {
     "title": "Article title or summary",
     "author": "Author name or 'Not specified'",
-    "regulation": "VGC regulation (e.g., 'Regulation G') or 'Not specified'",
+    "regulation": "VGC regulation (e.g., 'Regulation G', 'M-C') or 'Not specified'",
+    "game": "'Champions' or 'Scarlet/Violet'",
     "pokemon_team": [
         {
             "name": "Pokemon name with correct form",
             "ability": "Pokemon ability",
             "held_item": "Item name",
-            "tera_type": "Tera type",
+            "tera_type": "Tera type ('Not specified' for Champions, which has no Tera)",
+            "stat_system": "'SP' (Champions Stat Points, 32/66) or 'EV' (Scarlet/Violet, 252/508); set from game",
             "nature": "Pokemon nature",
             "ev_spread": {
                 "HP": 252,
@@ -273,7 +275,7 @@ except ValueError as e:
 ## Rate Limits
 
 ### Google Gemini API
-- Model: `GEMINI_MODEL` (default `gemini-2.5-flash`)
+- Model: `GEMINI_MODEL` (default `gemini-3.8-flash`)
 - Higher quota than Pro models
 - Configurable generation parameters
 
