@@ -181,6 +181,9 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int):
 
     sprite_url = get_pokemon_sprite_url(name)
     type_class = get_pokemon_type_class(tera_type).lower()
+    stat_points = pokemon.get("stat_system") == "SP"
+    tera_badge = ("" if tera_type in ("Not specified", "Unknown", "")
+                  else f'<span class="pkmn-card__badge {type_class}">Tera: {esc(tera_type)}</span>')
 
     # Stagger animation delay based on card index
     delay = index * 0.1
@@ -197,7 +200,7 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int):
         f'onerror="this.style.display=\'none\'" style="animation-delay: {delay + 0.2}s;"/>'
         f'<div class="pkmn-card__info">'
         f'<h2 class="pkmn-card__name">{esc(name)}</h2>'
-        f'<span class="pkmn-card__badge {type_class}">Tera: {esc(tera_type)}</span>'
+        f'{tera_badge}'
         f'</div>'
         f'</div>'
         f'<div class="pkmn-card__body">'
@@ -217,8 +220,8 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int):
         f'</div>'
         f'<div class="pkmn-card__section-title">Moves</div>'
         f'{_render_moves_html(moves)}'
-        f'<div class="pkmn-card__section-title">EV Distribution</div>'
-        f'{_render_ev_html(evs, delay)}'
+        f'<div class="pkmn-card__section-title">{"Stat Points" if stat_points else "EV Distribution"}</div>'
+        f'{_render_ev_html(evs, delay, 32 if stat_points else 252)}'
         f'{_render_strategy_html(ev_explanation)}'
         f'</div>'
         f'</div>'
@@ -242,7 +245,7 @@ def _render_moves_html(moves: List[str]) -> str:
     return html
 
 
-def _render_ev_html(evs, base_delay: float = 0) -> str:
+def _render_ev_html(evs, base_delay: float = 0, stat_max: int = 252) -> str:
     """Generate HTML for animated EV bars."""
     if evs == "Not specified" or not evs:
         return '<div class="pkmn-ev-empty">EV spread not specified</div>'
@@ -261,7 +264,7 @@ def _render_ev_html(evs, base_delay: float = 0) -> str:
 
                 html += '<div class="pkmn-evs">'
                 for i, (label, value, color) in enumerate(zip(labels, ev_values, colors)):
-                    pct = min((value / 252) * 100, 100) if value > 0 else 0
+                    pct = min((value / stat_max) * 100, 100) if value > 0 else 0
                     bar_delay = base_delay + 0.3 + (i * 0.08)
                     # Solid colour from the design token. Older versions used
                     # `linear-gradient(90deg, var(--ev-X), var(--ev-X)dd)` which
@@ -605,6 +608,7 @@ def create_translation_export(analysis_result: Dict[str, Any]) -> str:
     lines.extend([
         f"Author: {author}",
         f"Regulation: {regulation}",
+        f"Game: {analysis_result.get('game', 'Not specified')}",
         f"Tournament Context: {tournament}",
         "",
     ])
@@ -634,7 +638,7 @@ def create_translation_export(analysis_result: Dict[str, Any]) -> str:
                 f"   Nature: {nature}",
                 f"   Tera Type: {tera}",
                 f"   Role: {role}",
-                f"   EVs: {evs}",
+                f"   {'Stat Points' if pokemon.get('stat_system') == 'SP' else 'EVs'}: {evs}",
                 f"   EV Reasoning: {explanation}",
                 f"   Moves: {', '.join(moves)}",
                 "",

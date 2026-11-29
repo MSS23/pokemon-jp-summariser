@@ -141,7 +141,7 @@ The application uses a comprehensive 380+ line prompt that includes:
 - Meta relevance assessment criteria
 
 ### Gemini Model Configuration
-- **Text Model**: `gemini-2.5-flash` (optimal balance: advanced quality + 5x higher quota than Pro)
+- **Text Model**: `gemini-3.8-flash` by default (GA, structured output + image input); override with `GEMINI_MODEL`. No sampling params (`temperature`/`top_p`/`top_k`): Gemini 3.5+ ignores them and future models return HTTP 400.
 - **Vision Model**: same as the text model (`GEMINI_MODEL`)
 - **Content Limit**: 8000 characters for analysis
 - **Output Format**: Structured JSON with team data and translations

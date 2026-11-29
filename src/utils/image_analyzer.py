@@ -737,7 +737,7 @@ POKEPASTE READINESS:
 '''
 
 
-def analyze_image_with_vision(image_data: str, image_format: str, client, model_name: str = "gemini-2.5-flash") -> str:
+def analyze_image_with_vision(image_data: str, image_format: str, client, model_name: str = "gemini-3.8-flash") -> str:
     """Analyze a single image using Gemini Vision"""
     try:
         # Prepare image for Gemini (inline_data format for new google-genai SDK)

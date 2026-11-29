@@ -31,6 +31,7 @@ class TeamAnalysis(BaseModel):
     title: str
     author: str
     regulation: str
+    game: str  # "Champions" (Stat Points, Megas, no Tera) or "Scarlet/Violet" (EVs, Tera)
     pokemon_team: List[Pokemon]
     overall_strategy: str
     team_strengths: str
@@ -50,10 +51,19 @@ _EV_KEYS = {
 }
 
 
+def is_champions(game: str) -> bool:
+    return "champions" in (game or "").lower()
+
+
 def to_result_dict(analysis: TeamAnalysis) -> Dict[str, Any]:
     """Convert the parsed model into the dict shape the UI and validators expect."""
     result = analysis.model_dump()
+    champions = is_champions(result["game"])
     for mon in result["pokemon_team"]:
+        # Per-mon copy so the card and paste renderers know the scale (SP 32/66 vs EV 252/508).
+        mon["stat_system"] = "SP" if champions else "EV"
+        if champions:
+            mon["tera_type"] = "Not specified"  # Champions has no Tera
         spread = {_EV_KEYS[k]: v for k, v in mon["ev_spread"].items()}
         spread["total"] = sum(spread.values())
         mon["ev_spread"] = spread

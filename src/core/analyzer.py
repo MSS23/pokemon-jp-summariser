@@ -81,11 +81,8 @@ class GeminiVGCAnalyzer:
             logger.error(f"Failed to initialize Gemini analyzer: {str(e)}")
             raise
 
-        # Generation config for consistent output
+        # No temperature/top_p/top_k: Gemini 3.5+ ignores them and future models return HTTP 400
         self.generation_config = types.GenerateContentConfig(
-            temperature=0.1,
-            top_p=0.8,
-            top_k=40,
             max_output_tokens=16000,
             response_mime_type="application/json",
             response_schema=TeamAnalysis,

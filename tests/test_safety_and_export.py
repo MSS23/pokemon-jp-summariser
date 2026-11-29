@@ -71,7 +71,7 @@ def _team(n=1, ev=252):
     mon = dict(name="Incineroar", ability="Intimidate", held_item="Sitrus Berry", tera_type="Grass",
                nature="Careful", ev_spread=dict(hp=ev, defense=4, special_defense=252), evs="252/0/4/0/252/0",
                moves=["Fake Out"], ev_explanation="", role_in_team="support")
-    return TeamAnalysis(title="t", author="a", regulation="Not specified", pokemon_team=[mon] * n,
+    return TeamAnalysis(title="t", author="a", regulation="Not specified", game="Scarlet/Violet", pokemon_team=[mon] * n,
                         overall_strategy="", team_strengths="", team_weaknesses="", team_synergies="",
                         meta_analysis="", tournament_context="", full_translation="", translation_notes="",
                         content_summary="")
