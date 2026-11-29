@@ -51,6 +51,10 @@ _EV_KEYS = {
 }
 
 
+# (per-stat max, total max) for each stat system: Scarlet/Violet EVs vs Champions Stat Points.
+SPREAD_LIMITS = {"EV": (252, 508), "SP": (32, 66)}
+
+
 def is_champions(game: str) -> bool:
     return "champions" in (game or "").lower()
 

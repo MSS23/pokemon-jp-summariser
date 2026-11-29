@@ -14,7 +14,7 @@ from utils.errors import APILimitError, get_user_friendly_api_error_message
 from core.scraper import ArticleScraper
 from core.pokemon_validator import PokemonValidator
 from core.prompts import ANALYSIS_PROMPT, wrap_article
-from core.schema import TeamAnalysis, to_result_dict
+from core.schema import SPREAD_LIMITS, TeamAnalysis, is_champions, to_result_dict
 from utils.image_analyzer import (
     extract_images_from_url,
     filter_vgc_images,
@@ -195,7 +195,7 @@ class GeminiVGCAnalyzer:
             if url and not self._has_full_spreads(text_result):
                 try:
                     # Extract and analyze images
-                    image_analysis = self._analyze_images_from_url(url)
+                    image_analysis = self._analyze_images_from_url(url, is_champions(text_result.get("game", "")))
                     
                     # Merge image data into text analysis
                     if image_analysis:
@@ -225,7 +225,7 @@ class GeminiVGCAnalyzer:
             # If text analysis also fails, re-raise the error
             raise e
     
-    def _analyze_images_from_url(self, url: str) -> Optional[Dict[str, Any]]:
+    def _analyze_images_from_url(self, url: str, champions: bool = False) -> Optional[Dict[str, Any]]:
         """
         Extract and analyze images from URL for VGC content
         
@@ -265,7 +265,8 @@ class GeminiVGCAnalyzer:
                             image_info['data'],
                             image_info['format'],
                             self.client,
-                            self.model_name
+                            self.model_name,
+                            champions,
                         )
                         
                         if vision_analysis:
@@ -276,7 +277,7 @@ class GeminiVGCAnalyzer:
                             })
                             
                             # Extract EV spreads from analysis
-                            ev_spreads = extract_ev_spreads_from_image_analysis(vision_analysis)
+                            ev_spreads = extract_ev_spreads_from_image_analysis(vision_analysis, champions)
                             if ev_spreads:
                                 extracted_data["ev_spreads"].extend(ev_spreads)
                                 
@@ -353,9 +354,13 @@ class GeminiVGCAnalyzer:
                     # Additional validation to prevent AI generation
                     spread_total = best_image_spread.get("total", 0)
                     
-                    if (best_image_spread.get("is_valid", False) and 
-                        spread_total > 0 and spread_total <= 508 and
-                        not (spread_total == 508 and len([p for p in pokemon_team if p.get("ev_spread", {}).get("total", 0) == 508]) >= 2)):  # Prevent multiple 508s
+                    stat_points = pokemon.get("stat_system") == "SP"
+                    total_max = SPREAD_LIMITS["SP" if stat_points else "EV"][1]
+                    if (best_image_spread.get("is_valid", False) and
+                        best_image_spread.get("stat_system", "EV") == pokemon.get("stat_system", "EV") and
+                        spread_total > 0 and spread_total <= total_max and
+                        # Multiple 508s hint at generated EVs; full 66 SP is normal in Champions
+                        (stat_points or not (spread_total == 508 and len([p for p in pokemon_team if p.get("ev_spread", {}).get("total", 0) == 508]) >= 2))):
                         
                         # Convert image EV spread to standard format
                         pokemon["evs"] = best_image_spread["format"]
@@ -1024,7 +1029,7 @@ class GeminiVGCAnalyzer:
             report["warnings"].append(f"Pokemon {index+1}: No EV spread found")
             report["quality_score"] -= 0.2
         else:
-            ev_validation = self._validate_ev_spread(evs)
+            ev_validation = self._validate_ev_spread(evs, pokemon.get("stat_system", "EV"))
             if not ev_validation["valid"]:
                 report["issues"].append(f"Pokemon {index+1}: Invalid EV spread - {ev_validation['reason']}")
                 report["quality_score"] -= 0.2
@@ -1040,8 +1045,9 @@ class GeminiVGCAnalyzer:
         
         return report
     
-    def _validate_ev_spread(self, evs: str) -> Dict[str, Any]:
-        """Validate EV spread format and values"""
+    def _validate_ev_spread(self, evs: str, stat_system: str = "EV") -> Dict[str, Any]:
+        """Validate EV spread format and values (Stat Points when stat_system == "SP")"""
+        stat_max, total_max = SPREAD_LIMITS["SP" if stat_system == "SP" else "EV"]
         if evs == "Not specified":
             return {"valid": False, "reason": "No EV spread provided"}
         
@@ -1053,12 +1059,12 @@ class GeminiVGCAnalyzer:
                     return {"valid": False, "reason": f"Expected 6 EV values, got {len(ev_values)}"}
                 
                 total_evs = sum(ev_values)
-                if total_evs > 508:
-                    return {"valid": False, "reason": f"EV total {total_evs} exceeds maximum of 508"}
+                if total_evs > total_max:
+                    return {"valid": False, "reason": f"Spread total {total_evs} exceeds maximum of {total_max}"}
                 
                 # Check individual values
-                if any(ev > 252 for ev in ev_values):
-                    return {"valid": False, "reason": "Individual EV values cannot exceed 252"}
+                if any(ev > stat_max for ev in ev_values):
+                    return {"valid": False, "reason": f"Individual spread values cannot exceed {stat_max}"}
                 
                 if any(ev < 0 for ev in ev_values):
                     return {"valid": False, "reason": "EV values cannot be negative"}

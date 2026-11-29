@@ -104,3 +104,61 @@ def test_champions_analysis_end_to_end_with_mocked_gemini():
     mon = result["pokemon_team"][0]
     assert mon["stat_system"] == "SP" and mon["evs"] == "32/0/0/2/21/11"
     assert "32 HP / 2 SpA / 21 SpD / 11 Spe" in create_pokepaste(result["pokemon_team"])
+    assert "divisible" not in result["translation_notes"]  # SP 2/21/11 is valid, not an "inefficient EV"
+
+
+def _champions_analyzer():
+    from core.pokemon_validator import PokemonValidator
+    analyzer = GeminiVGCAnalyzer.__new__(GeminiVGCAnalyzer)
+    analyzer.client, analyzer.model_name, analyzer.generation_config = None, "test-model", None
+    analyzer.scraper, analyzer.pokemon_validator = ArticleScraper(), PokemonValidator()
+    return analyzer
+
+
+def test_valid_champions_spread_has_no_ev_warnings():
+    from core.pokemon_validator import PokemonValidator
+    result = to_result_dict(_analysis("Champions", "Ghost", "32/0/0/2/21/11",
+                                      dict(hp=32, special_attack=2, special_defense=21, speed=11)))
+    notes = PokemonValidator().apply_pokemon_validation(result)["translation_notes"]
+    assert "Gengar:" not in notes and "divisible" not in notes
+
+
+def test_champions_spread_bounds_enforced():
+    from core.pokemon_validator import PokemonValidator
+    v = PokemonValidator()
+    sp = lambda **kw: {"HP": 0, "Attack": 0, "Defense": 0, "Special Attack": 0, "Special Defense": 0, "Speed": 0, **kw}
+    assert v._validate_ev_spread(sp(HP=32, Speed=11), "SP") == ""
+    assert "out of range" in v._validate_ev_spread(sp(HP=33), "SP")
+    assert "66" in v._validate_ev_spread(sp(HP=32, Attack=32, Speed=3), "SP")
+    # Scarlet/Violet keeps the EV rules
+    assert "divisible" in v._validate_ev_spread(sp(HP=2), "EV")
+
+
+def test_image_extraction_accepts_champions_stat_points():
+    from utils.image_analyzer import extract_ev_spreads_from_image_analysis
+    text = "メガゲンガー 努力値: 32/0/0/2/21/11"
+    assert extract_ev_spreads_from_image_analysis(text) == []  # EV mode rejects 2/21/11 (not multiples of 4)
+    [spread] = extract_ev_spreads_from_image_analysis(text, champions=True)
+    assert spread["format"] == "32/0/0/2/21/11" and spread["total"] == 66 and spread["stat_system"] == "SP"
+    assert extract_ev_spreads_from_image_analysis("252/0/4/252/0/0", champions=True) == []  # EVs aren't SP
+
+
+def test_champions_image_fallback_fills_missing_spread(monkeypatch):
+    import core.analyzer as analyzer_mod
+    seen = {}
+
+    def vision(data, fmt, client, model, champions=False):
+        seen["champions"] = champions
+        return "Gengar 努力値: 32/0/0/2/21/11"
+
+    monkeypatch.setattr(analyzer_mod, "extract_images_from_url", lambda url, max_images: [{"data": "x", "format": "png"}])
+    monkeypatch.setattr(analyzer_mod, "filter_vgc_images", lambda imgs: imgs)
+    monkeypatch.setattr(analyzer_mod, "analyze_image_with_vision", vision)
+    analyzer = _champions_analyzer()
+    text_result = to_result_dict(_analysis("Champions", "Ghost", "Not specified", {}))
+    analyzer.analyze_article = lambda content, url=None: text_result
+
+    result = analyzer.analyze_article_with_images("article", "https://example.com/post")
+    mon = result["pokemon_team"][0]
+    assert seen["champions"] is True
+    assert mon["evs"] == "32/0/0/2/21/11" and mon["ev_spread"]["total"] == 66 and mon["stat_system"] == "SP"

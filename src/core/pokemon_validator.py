@@ -4,6 +4,7 @@ Pokemon validation and name correction utilities.
 
 import re
 from typing import Dict, Any, List
+from core.schema import SPREAD_LIMITS
 
 from data.translations import (
     POKEMON_NAME_TRANSLATIONS,
@@ -416,7 +417,7 @@ class PokemonValidator:
                     pokemon["name"] = self._fix_regional_form(pokemon_name)
                 
                 # Validate EV spreads
-                ev_issue = self._validate_ev_spread(pokemon.get("ev_spread", {}))
+                ev_issue = self._validate_ev_spread(pokemon.get("ev_spread", {}), pokemon.get("stat_system", "EV"))
                 if ev_issue:
                     validation_notes.append(f"{pokemon_name}: {ev_issue}")
         
@@ -585,13 +586,16 @@ class PokemonValidator:
         
         return pokemon_name
     
-    def _validate_ev_spread(self, ev_spread: Dict) -> str:
-        """Validate EV spread values"""
+    def _validate_ev_spread(self, ev_spread: Dict, stat_system: str = "EV") -> str:
+        """Validate EV spread values (Champions Stat Points when stat_system == "SP")"""
         if not isinstance(ev_spread, dict):
             return "Invalid EV spread format"
         
         # Check if EVs are valid numbers
         ev_stats = ['HP', 'Attack', 'Defense', 'Special Attack', 'Special Defense', 'Speed']
+        stat_points = stat_system == "SP"
+        label = "Stat Points" if stat_points else "EVs"
+        stat_max, total_max = SPREAD_LIMITS["SP" if stat_points else "EV"]
         total = 0
         
         for stat in ev_stats:
@@ -603,19 +607,18 @@ class PokemonValidator:
             except (ValueError, TypeError):
                 return f"Invalid EV value for {stat}: {ev_value}"
             
-            # Check if EVs are in valid range (0-252)
-            if ev_value < 0 or ev_value > 252:
-                return f"EV value out of range for {stat}: {ev_value}"
+            if ev_value < 0 or ev_value > stat_max:
+                return f"{label} value out of range for {stat}: {ev_value}"
             
-            # Check if EVs are multiples of 4 (efficient allocation)
-            if ev_value > 0 and ev_value % 4 != 0:
+            # EVs work in steps of 4; Champions Stat Points are 1 point = 1 stat, so no such rule
+            if not stat_points and ev_value > 0 and ev_value % 4 != 0:
                 return f"Inefficient EV allocation for {stat}: {ev_value} (not divisible by 4)"
             
             total += ev_value
         
         # Check total EVs
-        if total > 508:
-            return f"Total EVs exceed maximum: {total}/508"
+        if total > total_max:
+            return f"Total {label} exceed maximum: {total}/{total_max}"
         
         # Update the total in the EV spread
         ev_spread['total'] = total

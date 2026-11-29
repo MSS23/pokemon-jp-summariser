@@ -46,7 +46,7 @@ Point a new app at this repo with `app.py` as the entry file. Cloud installs `re
 .venv/Scripts/ruff check .
 ```
 
-Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config and the name-correction rules.
+Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config, the name-correction rules, and Champions Stat Point handling (validation and the image fallback). GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on every pull request and on pushes to `main`.
 
 ## Status of the old compliance docs
 
