@@ -6,6 +6,7 @@ Neon Dex design system with holographic cards and animated elements.
 import html as _html
 import streamlit as st
 from typing import Dict, List, Any
+from urllib.parse import urlparse
 from datetime import datetime
 from utils import (
     get_pokemon_sprite_url,
@@ -17,6 +18,43 @@ from utils import (
 def esc(value: Any) -> str:
     """Escape a value for safe HTML interpolation."""
     return _html.escape(str(value)) if value is not None else ""
+
+
+TRUNCATION_KEYS = ("truncated_chars", "chars_truncated", "content_truncated", "truncated")
+
+
+def get_truncated_chars(result: Dict[str, Any]) -> int:
+    """Characters cut from the article before analysis: 0 if none, -1 if cut but the count is unknown."""
+    for key in TRUNCATION_KEYS:
+        value = result.get(key)
+        if isinstance(value, bool):
+            if value:
+                return -1
+        elif isinstance(value, (int, float)) and value > 0:
+            return int(value)
+    return 0
+
+
+def render_truncation_notice(result: Dict[str, Any]) -> None:
+    """Calm notice when a long article was cut to the analysis cap (renders nothing otherwise)."""
+    cut = get_truncated_chars(result)
+    if not cut:
+        return
+    from utils.config import Config
+    cap = getattr(Config, "MAX_CONTENT_CHARS", None)
+    amount = f"The last {cut:,} characters" if cut > 0 else "The end of the article"
+    limit = f" ({cap:,} characters)" if cap else ""
+    st.markdown(
+        f"""
+        <div class="info-block info-block--warning trunc-notice" role="status">
+            <h4>Long article: partly analysed</h4>
+            <p>{amount} went past the length limit{limit} and were not analysed,
+            so details near the end may be missing. To cover them, paste just the team
+            section using Article Text.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_page_header():
@@ -63,36 +101,55 @@ def render_page_header():
         )
 
 
+_KEY_ICON = (
+    '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+    '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>'
+)
+
+API_KEY_URL = "https://aistudio.google.com/app/apikey"
+
+
 def render_onboarding():
-    """Render a friendly onboarding card when no API key is set."""
+    """Onboarding card shown when no API key is set, with an inline key form (the sidebar is
+    collapsed on phones, so the key must be enterable without it)."""
     st.markdown(
-        """
+        f"""
         <div class="onboarding-card">
-            <div class="onboarding-card__icon">&#x1F50D;</div>
-            <h2>Get Started in 30 Seconds</h2>
-            <p>
-                This tool translates Japanese VGC articles into full English team breakdowns
-                with Pokemon, EVs, moves, items, and strategic analysis.
-                You just need a free Google Gemini API key.
-            </p>
-            <div class="onboarding-card__steps">
-                <div class="onboarding-card__step">
-                    <span class="num">1</span> Get a free API key
-                </div>
-                <div class="onboarding-card__step">
-                    <span class="num">2</span> Enter it in the sidebar
-                </div>
-                <div class="onboarding-card__step">
-                    <span class="num">3</span> Paste a URL and analyze
-                </div>
-            </div>
+            <div class="onboarding-card__icon">{_KEY_ICON}</div>
+            <h2>Add your Gemini API key to start</h2>
+            <p>The analyzer runs on your own free Google Gemini key. It is kept for this browser session only.</p>
+            <ol class="onboarding-card__steps">
+                <li class="onboarding-card__step"><span class="num">1</span> Get a free key</li>
+                <li class="onboarding-card__step"><span class="num">2</span> Paste it below</li>
+                <li class="onboarding-card__step"><span class="num">3</span> Analyze an article</li>
+            </ol>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    st.markdown(
-        "[Get your free API key from Google AI Studio](https://aistudio.google.com/app/apikey)",
-    )
+    with st.form("onboarding_key_form", border=False):
+        key_col, btn_col = st.columns([3, 1], vertical_alignment="bottom")
+        with key_col:
+            key = st.text_input(
+                "Gemini API key",
+                type="password",
+                placeholder="Paste your key (starts with AIza...)",
+                key="onboarding_api_key",
+            )
+        with btn_col:
+            submitted = st.form_submit_button("Save key", type="primary", width="stretch")
+    if submitted:
+        if key and key.strip():
+            st.session_state.user_api_key = key.strip()
+            st.session_state.analyzer = None
+            st.rerun()
+        else:
+            st.error("Paste your API key into the box above, then press Save key.")
+    st.link_button("Get a free API key from Google AI Studio", API_KEY_URL, icon=":material/open_in_new:")
+
+
+SUPPORTED_HOSTS = ("note.com", "hatenablog", "hatena.ne.jp", "hateblo.jp")
 
 
 def render_analysis_input() -> tuple[str, str]:
@@ -101,8 +158,8 @@ def render_analysis_input() -> tuple[str, str]:
     Returns:
         Tuple of (input_type, content)
     """
-    # Only show "How it Works" when no analysis has been done yet
-    if not st.session_state.get("analysis_result"):
+    # "How it works" only on a ready-to-go first visit; onboarding covers the no-key case.
+    if st.session_state.get("user_api_key") and not st.session_state.get("analysis_result"):
         st.markdown(
             """
             <div class="steps-grid">
@@ -114,37 +171,40 @@ def render_analysis_input() -> tuple[str, str]:
                 <div class="step-card">
                     <div class="step-card__num">02</div>
                     <div class="step-card__title">Analyze</div>
-                    <div class="step-card__desc">Gemini AI translates and extracts team data</div>
+                    <div class="step-card__desc">Gemini translates and extracts the team</div>
                 </div>
                 <div class="step-card">
                     <div class="step-card__num">03</div>
                     <div class="step-card__title">Export</div>
-                    <div class="step-card__desc">Download as Pokepaste or view detailed breakdowns</div>
+                    <div class="step-card__desc">Copy the Showdown paste or download the translation</div>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        st.markdown("<br>", unsafe_allow_html=True)
 
     input_method = st.radio(
         "Input method",
         ["Article URL", "Article Text"],
         horizontal=True,
+        help="Use Article Text if the page can't be read from its URL (paywalls, X/Twitter, images).",
     )
 
     if input_method == "Article URL":
         url = st.text_input(
             "Article URL",
             placeholder="https://note.com/example/article",
-            help="Supported: note.com, Japanese Pokemon blogs, tournament reports",
+            help="Supported: note.com, Hatena blogs, and most public Japanese blogs",
         )
 
         if url and url.strip():
-            if "note.com" in url or "hatenablog" in url or "pokemon" in url.lower():
-                st.success("Supported VGC article URL detected")
+            parsed = urlparse(url.strip())
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                st.caption(":material/error: Enter the full link, starting with https://")
+            elif any(h in parsed.netloc.lower() for h in SUPPORTED_HOSTS):
+                st.caption(f":material/check_circle: Supported site ({parsed.netloc})")
             else:
-                st.info("URL detected - we'll try to extract the content")
+                st.caption(":material/info: We'll try to read this page. If it fails, paste the article text instead.")
 
         return "url", url
 
@@ -159,16 +219,22 @@ def render_analysis_input() -> tuple[str, str]:
         if text and text.strip():
             char_count = len(text.strip())
             if char_count > 100:
-                st.success(f"{char_count:,} characters - ready for analysis")
-            elif char_count > 20:
-                st.info(f"{char_count} characters - add more content if needed")
+                st.caption(f":material/check_circle: {char_count:,} characters, ready to analyze")
             else:
-                st.warning("Content seems short - consider adding more text")
+                st.caption(f":material/info: {char_count} characters. Include the team section for best results.")
 
         return "text", text
 
 
-def render_pokemon_card(pokemon: Dict[str, Any], index: int):
+def uses_stat_points(pokemon: Dict[str, Any], game: str = "") -> bool:
+    """Champions spreads are Stat Points (32/66); Scarlet/Violet spreads are EVs (252/508)."""
+    system = pokemon.get("stat_system")
+    if system:
+        return system == "SP"
+    return "champions" in (game or "").lower()
+
+
+def render_pokemon_card(pokemon: Dict[str, Any], index: int, game: str = ""):
     """Render a Pokemon card with stats, moves, EVs, and strategy."""
     name = pokemon.get("name", "Unknown Pokemon")
     tera_type = pokemon.get("tera_type", "Unknown")
@@ -180,10 +246,11 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int):
     ev_explanation = pokemon.get("ev_explanation", "No explanation provided")
 
     sprite_url = get_pokemon_sprite_url(name)
-    type_class = get_pokemon_type_class(tera_type).lower()
-    stat_points = pokemon.get("stat_system") == "SP"
-    tera_badge = ("" if tera_type in ("Not specified", "Unknown", "")
-                  else f'<span class="pkmn-card__badge {type_class}">Tera: {esc(tera_type)}</span>')
+    has_tera = tera_type not in ("Not specified", "Unknown", "", None)
+    # No Tera (Champions, or not given): no type colour, so the top bar falls back to the accent.
+    type_class = get_pokemon_type_class(tera_type).lower() if has_tera else ""
+    stat_points = uses_stat_points(pokemon, game)
+    tera_badge = f'<span class="pkmn-card__badge {type_class}">Tera: {esc(tera_type)}</span>' if has_tera else ""
 
     # Stagger animation delay based on card index
     delay = index * 0.1
@@ -220,7 +287,8 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int):
         f'</div>'
         f'<div class="pkmn-card__section-title">Moves</div>'
         f'{_render_moves_html(moves)}'
-        f'<div class="pkmn-card__section-title">{"Stat Points" if stat_points else "EV Distribution"}</div>'
+        f'<div class="pkmn-card__section-title">{"Stat Points" if stat_points else "EVs"}'
+        f'<span class="pkmn-card__section-hint">max {32 if stat_points else 252} per stat</span></div>'
         f'{_render_ev_html(evs, delay, 32 if stat_points else 252)}'
         f'{_render_strategy_html(ev_explanation)}'
         f'</div>'
@@ -248,7 +316,8 @@ def _render_moves_html(moves: List[str]) -> str:
 def _render_ev_html(evs, base_delay: float = 0, stat_max: int = 252) -> str:
     """Generate HTML for animated EV bars."""
     if evs == "Not specified" or not evs:
-        return '<div class="pkmn-ev-empty">EV spread not specified</div>'
+        label = "Stat Points" if stat_max == 32 else "EV spread"
+        return f'<div class="pkmn-ev-empty">{label} not given in the article</div>'
 
     html = f'<div class="pkmn-ev-summary"><code>{esc(evs)}</code></div>'
 
@@ -311,9 +380,10 @@ def render_article_summary(analysis_result: Dict[str, Any]):
     author = analysis_result.get("author", "Unknown Author")
     tournament_context = analysis_result.get("tournament_context", "Not specified")
     regulation = analysis_result.get("regulation", "Not specified")
+    game = analysis_result.get("game", "")
 
-    # Summary card with glassmorphism
     tournament_html = f"<span>Tournament: <strong>{esc(tournament_context)}</strong></span>" if tournament_context != "Not specified" else ""
+    game_html = f"<span>Game: <strong>{esc(game)}</strong></span>" if game and game != "Not specified" else ""
     st.markdown(
         f"""
         <div class="summary-card">
@@ -321,6 +391,7 @@ def render_article_summary(analysis_result: Dict[str, Any]):
             <div class="summary-meta">
                 <span>Author: <strong>{esc(author)}</strong></span>
                 <span>Regulation: <strong>{esc(regulation)}</strong></span>
+                {game_html}
                 {tournament_html}
             </div>
         </div>
@@ -439,50 +510,12 @@ def render_article_summary(analysis_result: Dict[str, Any]):
         with st.expander("Full Article Translation", expanded=False):
             st.markdown(full_translation)
 
-    st.divider()
 
-
-def render_team_showcase(analysis_result: Dict[str, Any]):
-    """Render compact metrics bar and quick actions."""
-    team_size = len(analysis_result.get("pokemon_team", []))
-    regulation = analysis_result.get("regulation", "Not specified")
-    author = analysis_result.get("author", "Unknown")
-
-    # Compact metrics bar instead of bulky cards
-    st.markdown(
-        f"""
-        <div class="metrics-bar">
-            <div class="metrics-bar__item">
-                <span class="metrics-bar__label">Regulation</span>
-                <span class="metrics-bar__value">{esc(regulation)}</span>
-            </div>
-            <div class="metrics-bar__item">
-                <span class="metrics-bar__label">Team</span>
-                <span class="metrics-bar__value">{team_size} Pokemon</span>
-            </div>
-            <div class="metrics-bar__item">
-                <span class="metrics-bar__label">Author</span>
-                <span class="metrics-bar__value">{esc(author)}</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    if st.button("New Analysis", key="new_analysis_quick"):
-        st.session_state.analysis_result = None
-        st.session_state.current_url = None
-        st.session_state.analysis_complete = False
-        st.rerun()
-
-
-def render_pokemon_team(pokemon_team):
+def render_pokemon_team(pokemon_team, game: str = ""):
     """Render the Pokemon team with sprite grid and detailed cards."""
     st.markdown(
         """
-        <div class="pkmn-card__section-title" style="font-size: 0.8rem; margin-top: var(--sp-4);">
-            Team Roster
-        </div>
+        <h2 class="results-heading">Team</h2>
         """,
         unsafe_allow_html=True,
     )
@@ -529,31 +562,16 @@ def render_pokemon_team(pokemon_team):
     grid_html += "</div>"
     st.markdown(grid_html, unsafe_allow_html=True)
 
-    st.divider()
-
-    # Detailed cards in 2-column layout
+    # Detailed cards, two per row (Streamlit stacks columns on phones)
     for i in range(0, len(team_list), 2):
-        col1, col2 = st.columns([1, 1])
-        with col1:
-            render_pokemon_card(team_list[i], i)
-        if i + 1 < len(team_list):
-            with col2:
-                render_pokemon_card(team_list[i + 1], i + 1)
-        else:
-            with col2:
-                st.empty()
+        for col, j in zip(st.columns(2), range(i, min(i + 2, len(team_list)))):
+            with col:
+                render_pokemon_card(team_list[j], j, game)
 
 
 def render_export_section(analysis_result: Dict[str, Any]):
     """Render export functionality with one-click Pokepaste copy."""
-    st.markdown(
-        """
-        <div class="pkmn-card__section-title" style="font-size: 0.8rem;">
-            Export Options
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Export</h2>', unsafe_allow_html=True)
 
     pokepaste_content = create_pokepaste(
         analysis_result.get("pokemon_team", []),
@@ -561,10 +579,12 @@ def render_export_section(analysis_result: Dict[str, Any]):
     )
 
     # st.code shows the paste and has a built-in copy button (replaces an inline-JS onclick button)
-    st.caption("Showdown paste (use the copy icon, then Teambuilder > Import from text)")
+    st.markdown("**Showdown paste**")
+    st.caption(
+        "Copy with the button at the top right of the box, then in Showdown open "
+        "Teambuilder, New team, Import from text."
+    )
     st.code(pokepaste_content, language=None)
-
-    st.markdown("<br>", unsafe_allow_html=True)
 
     col1, col2 = st.columns(2)
 
@@ -576,6 +596,8 @@ def render_export_section(analysis_result: Dict[str, Any]):
             file_name=f"{analysis_result.get('title', 'vgc_translation')}.txt",
             mime="text/plain",
             help="Download complete English translation as text file",
+            icon=":material/download:",
+            width="stretch",
         )
 
     with col2:
@@ -585,10 +607,9 @@ def render_export_section(analysis_result: Dict[str, Any]):
             file_name=f"{analysis_result.get('title', 'vgc_team')}_pokepaste.txt",
             mime="text/plain",
             help="Export team in pokepaste format",
+            icon=":material/download:",
+            width="stretch",
         )
-
-    with st.expander("View Pokepaste", expanded=False):
-        st.code(pokepaste_content, language=None)
 
     with st.expander("Raw JSON Data", expanded=False):
         st.json(analysis_result)

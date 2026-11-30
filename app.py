@@ -21,7 +21,7 @@ st.set_page_config(
     page_title="VGC Team Analyzer",
     page_icon="⚔️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
     menu_items={
         'Get Help': None,
         'Report a bug': None,
@@ -37,7 +37,7 @@ try:
         render_onboarding,
         render_analysis_input,
         render_article_summary,
-        render_team_showcase,
+        render_truncation_notice,
         render_pokemon_team,
         render_export_section,
         render_image_analysis_section,
@@ -94,8 +94,11 @@ def process_analysis(input_type: str, content: str):
     """Process analysis request"""
     analyzer = get_analyzer()
     if not analyzer:
-        st.error("Please configure your Google Gemini API key in the sidebar to use analysis features.")
-        st.info("Get a free API key from [Google AI Studio](https://aistudio.google.com/app/apikey)")
+        st.error(
+            "**No API key set.** Add your Google Gemini key in the sidebar, then press Analyze again.",
+            icon=":material/key_off:",
+        )
+        st.caption("Get a free key from [Google AI Studio](https://aistudio.google.com/app/apikey).")
         return
 
     cache = _result_cache()
@@ -113,8 +116,12 @@ def process_analysis(input_type: str, content: str):
                 st.write("Fetching and extracting article content...")
                 scraped_content = analyzer.scrape_article(content)
                 if not scraped_content:
-                    status.update(label="Scraping failed", state="error")
-                    st.error("Failed to extract content from URL. The page may be inaccessible or have no readable content.")
+                    status.update(label="Couldn't read the article", state="error")
+                    st.error(
+                        "**Couldn't read that page.** It may be private, blocked, or mostly images. "
+                        "Switch to **Article Text** and paste the article instead.",
+                        icon=":material/link_off:",
+                    )
                     return
 
                 st.write(f"Extracted {len(scraped_content):,} characters of content.")
@@ -162,8 +169,12 @@ def process_analysis(input_type: str, content: str):
 
                     st.rerun()
                 else:
-                    status.update(label="No team data found", state="error")
-                    st.error("No team data found. Please check your content and try again.")
+                    status.update(label="No team found", state="error")
+                    st.error(
+                        "**No team found in this article.** Check that it lists the Pokemon with their "
+                        "moves or items, or paste just the team section as Article Text.",
+                        icon=":material/search_off:",
+                    )
                     if input_type == "url":
                         with st.expander("Diagnostic Information"):
                             scraped_len = len(scraped_content) if scraped_content else 0
@@ -173,11 +184,14 @@ def process_analysis(input_type: str, content: str):
                                 st.code(scraped_content[:500], language=None)
             else:
                 status.update(label="Analysis failed", state="error")
-                st.error("Analysis failed - invalid result format. Please try again.")
+                st.error(
+                    "**The AI returned an unreadable result.** Press Analyze to try again.",
+                    icon=":material/error:",
+                )
 
     except APILimitError as e:
         error_info = get_user_friendly_api_error_message(e)
-        st.error(f"**{error_info['title']}**")
+        st.error(f"**{error_info['title']}**", icon=":material/hourglass_top:")
         with st.expander("What does this mean and how to fix it", expanded=True):
             st.markdown(error_info['message'])
             if error_info.get('tips'):
@@ -186,7 +200,12 @@ def process_analysis(input_type: str, content: str):
                     st.markdown(f"- {tip}")
 
     except Exception as e:
-        st.error(f"Analysis error: {str(e)}")
+        st.error(
+            "**Something went wrong during analysis.** Try again, or paste the article as Article Text.",
+            icon=":material/error:",
+        )
+        with st.expander("Technical details"):
+            st.code(str(e) or type(e).__name__, language=None)
         with st.expander("Troubleshooting Help"):
             st.markdown("""
 **Common solutions:**
@@ -203,13 +222,13 @@ def display_analysis_results():
     if not result:
         return
 
+    render_truncation_notice(result)
     if result.get("is_cached_result"):
-        st.caption("Served from cache: this input was already analysed on this server, so no Gemini call was made.")
+        st.caption(":material/bolt: Served from cache: this input was already analysed on this server, so no Gemini call was made.")
     render_article_summary(result)
 
     if result.get("pokemon_team"):
-        render_team_showcase(result)
-        render_pokemon_team(result.get("pokemon_team"))
+        render_pokemon_team(result.get("pokemon_team"), result.get("game", ""))
 
     # Show image analysis insights if available
     render_image_analysis_section(result)
@@ -222,20 +241,27 @@ def display_analysis_results():
 if current_page == "Analysis Home":
     render_page_header()
 
-    if not st.session_state.user_api_key:
+    has_key = bool(st.session_state.user_api_key)
+    has_result = bool(st.session_state.analysis_result)
+
+    if not has_key:
         render_onboarding()
 
-    input_type, content = render_analysis_input()
+    # With results on screen the input steps back into an expander so the team is the focus.
+    input_area = st.expander("Analyze another article", icon=":material/add:") if has_result else st.container()
+    with input_area:
+        input_type, content = render_analysis_input()
 
-    if st.button("Analyze", type="primary", width="stretch"):
-        if not st.session_state.user_api_key:
-            st.warning("Please set your Google Gemini API key in the sidebar first.")
-        elif content and content.strip():
-            process_analysis(input_type, content)
-        else:
-            st.warning("Please provide a URL or paste article text to analyze.")
+        if st.button("Analyze", type="primary", width="stretch", disabled=not has_key,
+                     icon=":material/translate:"):
+            if content and content.strip():
+                process_analysis(input_type, content)
+            else:
+                st.warning("Paste an article URL or the article text first.", icon=":material/edit:")
+        if not has_key:
+            st.caption(":material/lock: Save your API key above to enable Analyze.")
 
-    if st.session_state.analysis_result:
+    if has_result:
         display_analysis_results()
 
 elif current_page == "Switch Translation":
