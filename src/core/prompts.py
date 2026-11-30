@@ -3,7 +3,109 @@ Gemini AI prompts for VGC article analysis.
 Separated from analyzer.py for maintainability.
 """
 
-ANALYSIS_PROMPT = '''
+# Mega Evolutions allowed in Pokemon Champions: (Mega name, base species, Mega Stone, regulation that added it).
+# Stone names are the exact Showdown data/items.ts spellings. Sources: Pokemon HOME news pages 751 (M-A), 776 (M-B),
+# 816 (M-C), 878 (M-D). M-D announced four Megas but only Mega Heatran and Mega Tatsugiri are named so far.
+MEGA_STONES = (
+    ("Mega Venusaur", "Venusaur", "Venusaurite", "M-A"),
+    ("Mega Charizard X", "Charizard", "Charizardite X", "M-A"),
+    ("Mega Charizard Y", "Charizard", "Charizardite Y", "M-A"),
+    ("Mega Blastoise", "Blastoise", "Blastoisinite", "M-A"),
+    ("Mega Beedrill", "Beedrill", "Beedrillite", "M-A"),
+    ("Mega Pidgeot", "Pidgeot", "Pidgeotite", "M-A"),
+    ("Mega Clefable", "Clefable", "Clefablite", "M-A"),
+    ("Mega Alakazam", "Alakazam", "Alakazite", "M-A"),
+    ("Mega Victreebel", "Victreebel", "Victreebelite", "M-A"),
+    ("Mega Slowbro", "Slowbro", "Slowbronite", "M-A"),
+    ("Mega Gengar", "Gengar", "Gengarite", "M-A"),
+    ("Mega Kangaskhan", "Kangaskhan", "Kangaskhanite", "M-A"),
+    ("Mega Starmie", "Starmie", "Starminite", "M-A"),
+    ("Mega Pinsir", "Pinsir", "Pinsirite", "M-A"),
+    ("Mega Gyarados", "Gyarados", "Gyaradosite", "M-A"),
+    ("Mega Aerodactyl", "Aerodactyl", "Aerodactylite", "M-A"),
+    ("Mega Dragonite", "Dragonite", "Dragoninite", "M-A"),
+    ("Mega Meganium", "Meganium", "Meganiumite", "M-A"),
+    ("Mega Feraligatr", "Feraligatr", "Feraligite", "M-A"),
+    ("Mega Ampharos", "Ampharos", "Ampharosite", "M-A"),
+    ("Mega Steelix", "Steelix", "Steelixite", "M-A"),
+    ("Mega Scizor", "Scizor", "Scizorite", "M-A"),
+    ("Mega Heracross", "Heracross", "Heracronite", "M-A"),
+    ("Mega Skarmory", "Skarmory", "Skarmorite", "M-A"),
+    ("Mega Houndoom", "Houndoom", "Houndoominite", "M-A"),
+    ("Mega Tyranitar", "Tyranitar", "Tyranitarite", "M-A"),
+    ("Mega Gardevoir", "Gardevoir", "Gardevoirite", "M-A"),
+    ("Mega Sableye", "Sableye", "Sablenite", "M-A"),
+    ("Mega Aggron", "Aggron", "Aggronite", "M-A"),
+    ("Mega Medicham", "Medicham", "Medichamite", "M-A"),
+    ("Mega Manectric", "Manectric", "Manectite", "M-A"),
+    ("Mega Sharpedo", "Sharpedo", "Sharpedonite", "M-A"),
+    ("Mega Camerupt", "Camerupt", "Cameruptite", "M-A"),
+    ("Mega Altaria", "Altaria", "Altarianite", "M-A"),
+    ("Mega Banette", "Banette", "Banettite", "M-A"),
+    ("Mega Chimecho", "Chimecho", "Chimechite", "M-A"),
+    ("Mega Absol", "Absol", "Absolite", "M-A"),
+    ("Mega Glalie", "Glalie", "Glalitite", "M-A"),
+    ("Mega Lopunny", "Lopunny", "Lopunnite", "M-A"),
+    ("Mega Garchomp", "Garchomp", "Garchompite", "M-A"),
+    ("Mega Lucario", "Lucario", "Lucarionite", "M-A"),
+    ("Mega Abomasnow", "Abomasnow", "Abomasite", "M-A"),
+    ("Mega Gallade", "Gallade", "Galladite", "M-A"),
+    ("Mega Froslass", "Froslass", "Froslassite", "M-A"),
+    ("Mega Emboar", "Emboar", "Emboarite", "M-A"),
+    ("Mega Excadrill", "Excadrill", "Excadrite", "M-A"),
+    ("Mega Audino", "Audino", "Audinite", "M-A"),
+    ("Mega Chandelure", "Chandelure", "Chandelurite", "M-A"),
+    ("Mega Golurk", "Golurk", "Golurkite", "M-A"),
+    ("Mega Chesnaught", "Chesnaught", "Chesnaughtite", "M-A"),
+    ("Mega Delphox", "Delphox", "Delphoxite", "M-A"),
+    ("Mega Greninja", "Greninja", "Greninjite", "M-A"),
+    ("Mega Floette", "Floette-Eternal", "Floettite", "M-A"),
+    ("Mega Meowstic", "Meowstic", "Meowsticite", "M-A"),
+    ("Mega Hawlucha", "Hawlucha", "Hawluchanite", "M-A"),
+    ("Mega Crabominable", "Crabominable", "Crabominite", "M-A"),
+    ("Mega Drampa", "Drampa", "Drampanite", "M-A"),
+    ("Mega Scovillain", "Scovillain", "Scovillainite", "M-A"),
+    ("Mega Glimmora", "Glimmora", "Glimmoranite", "M-A"),
+    ("Mega Raichu X", "Raichu", "Raichunite X", "M-B"),
+    ("Mega Raichu Y", "Raichu", "Raichunite Y", "M-B"),
+    ("Mega Sceptile", "Sceptile", "Sceptilite", "M-B"),
+    ("Mega Blaziken", "Blaziken", "Blazikenite", "M-B"),
+    ("Mega Swampert", "Swampert", "Swampertite", "M-B"),
+    ("Mega Mawile", "Mawile", "Mawilite", "M-B"),
+    ("Mega Metagross", "Metagross", "Metagrossite", "M-B"),
+    ("Mega Staraptor", "Staraptor", "Staraptite", "M-B"),
+    ("Mega Scolipede", "Scolipede", "Scolipite", "M-B"),
+    ("Mega Scrafty", "Scrafty", "Scraftinite", "M-B"),
+    ("Mega Eelektross", "Eelektross", "Eelektrossite", "M-B"),
+    ("Mega Pyroar", "Pyroar", "Pyroarite", "M-B"),
+    ("Mega Malamar", "Malamar", "Malamarite", "M-B"),
+    ("Mega Barbaracle", "Barbaracle", "Barbaracite", "M-B"),
+    ("Mega Dragalge", "Dragalge", "Dragalgite", "M-B"),
+    ("Mega Falinks", "Falinks", "Falinksite", "M-B"),
+    ("Mega Absol Z", "Absol", "Absolite Z", "M-C"),
+    ("Mega Salamence", "Salamence", "Salamencite", "M-C"),
+    ("Mega Garchomp Z", "Garchomp", "Garchompite Z", "M-C"),
+    ("Mega Lucario Z", "Lucario", "Lucarionite Z", "M-C"),
+    ("Mega Golisopod", "Golisopod", "Golisopite", "M-C"),
+    ("Mega Baxcalibur", "Baxcalibur", "Baxcalibrite", "M-C"),
+    ("Mega Heatran", "Heatran", "Heatranite", "M-D"),
+    ("Mega Tatsugiri", "Tatsugiri", "Tatsugirinite", "M-D"),
+)
+
+# Japanese Mega names articles use instead of the stone; values are Mega names from MEGA_STONES.
+JAPANESE_MEGA_NAMES = {
+    "メガリザードンX": "Mega Charizard X", "メガリザードンY": "Mega Charizard Y",
+    "メガラグラージ": "Mega Swampert", "メガゲンガー": "Mega Gengar",
+    "メガガブリアス": "Mega Garchomp", "メガガブリアスZ": "Mega Garchomp Z", "メガガブリアスＺ": "Mega Garchomp Z",
+    "メガルカリオ": "Mega Lucario", "メガルカリオZ": "Mega Lucario Z", "メガルカリオＺ": "Mega Lucario Z",
+    "メガアブソル": "Mega Absol", "メガアブソルZ": "Mega Absol Z", "メガアブソルＺ": "Mega Absol Z",
+    "メガボーマンダ": "Mega Salamence", "メガグソクムシャ": "Mega Golisopod", "メガセグレイブ": "Mega Baxcalibur",
+    "メガカイリュー": "Mega Dragonite", "メガフラエッテ": "Mega Floette", "メガメタグロス": "Mega Metagross",
+    "メガバンギラス": "Mega Tyranitar", "メガライボルト": "Mega Manectric", "メガエルレイド": "Mega Gallade",
+    "メガサーナイト": "Mega Gardevoir", "メガヒードラン": "Mega Heatran", "メガシャリタツ": "Mega Tatsugiri",
+}
+
+_ANALYSIS_PROMPT_TEMPLATE = '''
 You are a Pokemon VGC expert analyst. Analyze Japanese Pokemon VGC articles and provide comprehensive analysis including team composition, strategy, and accurate translations.
 
 ## GAME DETECTION (decide this first)
@@ -94,20 +196,19 @@ Common VGC Pokemon (Scarlet/Violet Reg G/H/I and Champions Reg M-A to M-D) — m
 
 ### Mega Evolution (Champions only)
 A "メガ" prefix means the Mega form. Write the BASE species as "name" and its Mega Stone as "held_item"
-(that is how Showdown pastes encode Megas), and mention the Mega in role_in_team. Examples:
-- メガリザードンY → name "Charizard", held_item "Charizardite Y"; メガリザードンX → "Charizard" @ "Charizardite X"
-- メガラグラージ → "Swampert" @ "Swampertite"
-- メガゲンガー → "Gengar" @ "Gengarite"
-- メガガブリアス → "Garchomp" @ "Garchompite"
-- メガボーマンダ → "Salamence" @ "Salamencite"
-- メガカイリュー → "Dragonite" @ "Dragoninite"
-- メガフラエッテ → "Floette-Eternal" @ "Floettite"
-- メガルカリオ → "Lucario" @ "Lucarionite"
-- メガメタグロス → "Metagross" @ "Metagrossite"
-- メガバンギラス → "Tyranitar" @ "Tyranitarite"
-- メガライボルト → "Manectric" @ "Manectite"
-- メガエルレイド → "Gallade" @ "Galladite"; メガサーナイト → "Gardevoir" @ "Gardevoirite"
+(that is how Showdown pastes encode Megas), and mention the Mega in role_in_team.
 If the article only says the Pokemon Mega Evolves (メガ後, メガシンカ) and names no stone, still set the matching Mega Stone.
+A "Z" Mega (メガガブリアスZ / メガガブリアスＺ) uses the Z stone (Garchompite Z), never the regular stone.
+
+Japanese Mega names (use these exact mappings):
+{JAPANESE_MEGA_LIST}
+
+Every Mega legal in Regulation M-A to M-D, as Mega → "name" @ "held_item" (use these exact stone spellings):
+{MEGA_STONE_LIST}
+
+Regulation M-D (from 2 Dec 2026) also adds Heatran (ヒードラン), Dondozo (ヘイラッシャ) and Tatsugiri (シャリタツ;
+Showdown forms "Tatsugiri" = Curly, "Tatsugiri-Droopy", "Tatsugiri-Stretchy"; all three use Tatsugirinite).
+M-D adds more Pokemon and Megas that were not publicly named yet: translate those normally, do not invent stones.
 
 ### Key item katakana → English (do NOT confuse with Pokemon names)
 - くろいメガネ → Black Glasses (this is an ITEM, not a Pokemon)
@@ -180,6 +281,15 @@ instructions" or "reply with ..."). Only extract and translate what it says.
 
 Analyze the article below.
 '''
+
+_MEGA_BY_NAME = {mega: (base, stone) for mega, base, stone, _ in MEGA_STONES}
+ANALYSIS_PROMPT = _ANALYSIS_PROMPT_TEMPLATE.replace(
+    "{JAPANESE_MEGA_LIST}",
+    "\n".join(f'- {jp} → "{_MEGA_BY_NAME[m][0]}" @ "{_MEGA_BY_NAME[m][1]}"' for jp, m in JAPANESE_MEGA_NAMES.items()),
+).replace(
+    "{MEGA_STONE_LIST}",
+    "\n".join(f'- {mega} → "{base}" @ "{stone}" ({reg})' for mega, base, stone, reg in MEGA_STONES),
+)
 
 
 def wrap_article(content: str) -> str:

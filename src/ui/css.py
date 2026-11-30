@@ -28,14 +28,15 @@ THEME_TOKENS = {
         "accent-dim": "rgba(225, 29, 72, 0.15)",
         "accent-glow": "rgba(225, 29, 72, 0.35)",
 
-        "success": "#16A34A",
-        "success-dim": "rgba(22, 163, 74, 0.12)",
-        "danger": "#DC2626",
-        "danger-dim": "rgba(220, 38, 38, 0.12)",
-        "warning": "#D97706",
-        "warning-dim": "rgba(217, 119, 6, 0.12)",
-        "info": "#3B82F6",
-        "info-dim": "rgba(59, 130, 246, 0.12)",
+        # Bright variants: these double as heading/label text on dark surfaces (>= 4.5:1).
+        "success": "#4ADE80",
+        "success-dim": "rgba(74, 222, 128, 0.12)",
+        "danger": "#F87171",
+        "danger-dim": "rgba(248, 113, 113, 0.12)",
+        "warning": "#FBBF24",
+        "warning-dim": "rgba(251, 191, 36, 0.12)",
+        "info": "#60A5FA",
+        "info-dim": "rgba(96, 165, 250, 0.12)",
 
         "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.15)",
         "shadow-md": "0 4px 12px rgba(0, 0, 0, 0.25)",
@@ -178,7 +179,9 @@ def apply_custom_css():
     }
 
     /* ===== 3. BASE ===== */
-    * { font-family: var(--font-sans) !important; }
+    /* Exclude Streamlit's Material Symbols icons: forcing Sora on them prints the
+       ligature name ("keyboard_arrow_right", "visibility") instead of the glyph. */
+    *:not([data-testid="stIconMaterial"]):not([data-testid="stExpanderIcon"]) { font-family: var(--font-sans) !important; }
     code, pre, .stCode { font-family: var(--font-mono) !important; }
 
     /* Force theme tokens to win over Streamlit's built-in theme.
@@ -207,14 +210,14 @@ def apply_custom_css():
 
     /* Links stay accent-coloured but readable in both themes */
     .stApp a, [data-testid="stMarkdownContainer"] a {
-        color: var(--accent);
+        color: var(--accent-light);
         text-decoration: underline;
     }
     .stApp a:hover, [data-testid="stMarkdownContainer"] a:hover {
-        color: var(--accent-light);
+        color: var(--text-primary);
     }
 
-    .main .block-container {
+    [data-testid="stMainBlockContainer"] {
         max-width: 1100px;
     }
 
@@ -232,9 +235,11 @@ def apply_custom_css():
 
     /* ===== 4. STREAMLIT OVERRIDES ===== */
     #MainMenu, footer, header[data-testid="stHeader"] { visibility: hidden; }
+    /* Keep the sidebar expand control visible once the hidden header is gone. */
+    [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] { visibility: visible; }
 
     /* Buttons */
-    .stButton > button {
+    .stButton button {
         border-radius: var(--r-md);
         border: 1px solid var(--border);
         background: var(--surface);
@@ -246,27 +251,59 @@ def apply_custom_css():
         box-shadow: var(--shadow-sm);
     }
 
-    .stButton > button:hover {
+    .stButton button:hover {
         background: var(--bg-hover);
         border-color: rgba(225, 29, 72, 0.4);
         box-shadow: var(--shadow-md);
     }
 
-    .stButton > button:active {
+    .stButton button:focus-visible,
+    .stDownloadButton button:focus-visible,
+    [data-testid="stLinkButton"] a:focus-visible {
+        outline: 2px solid var(--accent-light) !important;
+        outline-offset: 2px;
+    }
+
+    .stButton button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        box-shadow: none;
+    }
+
+    /* Link buttons (e.g. "Get a free API key") */
+    [data-testid="stLinkButton"] a {
+        border-radius: var(--r-md) !important;
+        border: 1px solid var(--border) !important;
+        background: var(--surface) !important;
+        color: var(--text-primary) !important;
+        text-decoration: none !important;
+        font-weight: 600;
+        min-height: 44px;
+    }
+    [data-testid="stLinkButton"] a:hover { border-color: var(--accent-light) !important; }
+    [data-testid="stLinkButton"] a p { color: inherit !important; }
+
+    .stButton button:active {
         transform: scale(0.97);
     }
 
-    .stButton > button[kind="primary"] {
+    .stButton button[kind="primary"],
+    .stFormSubmitButton button[kind="primaryFormSubmit"] {
         background: var(--accent);
         color: white;
         border: none;
         box-shadow: 0 2px 8px rgba(225, 29, 72, 0.3);
     }
 
-    .stButton > button[kind="primary"]:hover {
+    .stButton button[kind="primary"]:hover,
+    .stFormSubmitButton button[kind="primaryFormSubmit"]:hover {
         filter: brightness(1.1);
         box-shadow: 0 4px 16px rgba(225, 29, 72, 0.4);
     }
+
+    .stButton button[kind="primary"] *,
+    .stFormSubmitButton button[kind="primaryFormSubmit"] * { color: #FFFFFF !important; }
+    .stFormSubmitButton button { min-height: 44px; border-radius: var(--r-md); font-weight: 600; }
 
     /* Inputs */
     .stTextInput > div > div > input,
@@ -281,6 +318,17 @@ def apply_custom_css():
         border-radius: var(--r-md) !important;
         color: var(--text-primary) !important;
         transition: border-color 0.2s ease !important;
+    }
+
+    /* Input shell incl. the password show/hide button (was a white strip in dark mode) */
+    [data-testid="stTextInputRootElement"] {
+        background: var(--surface) !important;
+        border-color: var(--border) !important;
+    }
+    [data-testid="stTextInputRootElement"] > div,
+    [data-testid="stTextInputRootElement"] button {
+        background: transparent !important;
+        color: var(--text-secondary) !important;
     }
 
     .stTextInput > div > div > input:focus,
@@ -360,6 +408,40 @@ def apply_custom_css():
     [data-testid="stNotification"] * {
         color: var(--text-primary) !important;
     }
+    /* The base Streamlit theme is light, so its alert fills are pale; in dark mode that left
+       light text on a pale fill. Paint each kind from our tokens instead. */
+    [data-testid="stAlertContainer"] {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        border-left: 3px solid var(--info) !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) {
+        background: var(--info-dim) !important; border-left-color: var(--info) !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
+        background: var(--success-dim) !important; border-left-color: var(--success) !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+        background: var(--warning-dim) !important; border-left-color: var(--warning) !important;
+    }
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+        background: var(--danger-dim) !important; border-left-color: var(--danger) !important;
+    }
+
+    /* Expanders and status boxes (st.status renders as an expander) */
+    [data-testid="stExpander"] details {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: var(--r-md) !important;
+    }
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary * { color: var(--text-primary) !important; }
+    [data-testid="stExpander"] summary:hover { background: var(--bg-hover) !important; }
+
+    /* Captions: secondary text, still >= 4.5:1 in both themes */
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+        color: var(--text-secondary) !important;
+    }
 
     /* Code */
     .stCode, pre, code {
@@ -371,13 +453,13 @@ def apply_custom_css():
     .stCode *, pre *, code * { color: var(--text-primary) !important; }
 
     /* Download buttons */
-    .stDownloadButton > button {
+    .stDownloadButton button {
         background: var(--surface) !important;
         border: 1px solid var(--border) !important;
         color: var(--text-primary) !important;
         border-radius: var(--r-md) !important;
     }
-    .stDownloadButton > button:hover {
+    .stDownloadButton button:hover {
         border-color: rgba(225, 29, 72, 0.4) !important;
         background: var(--surface-alt) !important;
     }
@@ -450,8 +532,8 @@ def apply_custom_css():
     /* ===== 6. PAGE HEADER ===== */
     .page-hero {
         text-align: center;
-        padding: var(--sp-10) var(--sp-4) var(--sp-6);
-        margin-bottom: var(--sp-8);
+        padding: var(--sp-6) var(--sp-4) var(--sp-4);
+        margin-bottom: var(--sp-5);
     }
 
     .page-hero .hero-content { position: relative; }
@@ -469,7 +551,7 @@ def apply_custom_css():
         color: var(--accent-light);
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        margin-bottom: var(--sp-5);
+        margin-bottom: var(--sp-4);
     }
 
     .hero-badge .dot {
@@ -505,7 +587,7 @@ def apply_custom_css():
         width: 60px;
         height: 3px;
         background: var(--accent);
-        margin: var(--sp-6) auto 0;
+        margin: var(--sp-4) auto 0;
         border-radius: 2px;
     }
 
@@ -611,11 +693,16 @@ def apply_custom_css():
         position: relative;
     }
 
+    /* Doubled class beats the .type-* fills below: the hero stays on the card surface
+       so the name keeps full contrast; the type colour shows as the top bar only. */
+    .pkmn-card__hero.pkmn-card__hero { background-color: transparent; }
+
     .pkmn-card__hero::before {
         content: '';
         position: absolute;
         top: 0; left: 0; right: 0;
-        height: 3px;
+        height: 4px;
+        background: var(--accent);
     }
 
     .pkmn-card__slot {
@@ -659,11 +746,12 @@ def apply_custom_css():
         border-radius: var(--r-sm);
         font-size: 0.65rem;
         font-weight: 800;
-        color: white;
+        color: #1A1A2E;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        text-shadow: 0 1px 2px rgba(0,0,0,0.2);
     }
+    .pkmn-card__badge.type-fighting, .pkmn-card__badge.type-poison, .pkmn-card__badge.type-ghost,
+    .pkmn-card__badge.type-dragon, .pkmn-card__badge.type-dark { color: #FFFFFF; }
 
     .pkmn-card__body {
         padding: var(--sp-5) var(--sp-6);
@@ -1016,16 +1104,21 @@ def apply_custom_css():
         border-radius: var(--r-xl);
         padding: var(--sp-8) var(--sp-6);
         text-align: center;
-        max-width: 520px;
-        margin: var(--sp-6) auto var(--sp-8);
+        max-width: 560px;
+        margin: 0 auto var(--sp-4);
         animation: popIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
         box-shadow: var(--shadow-md);
     }
 
     .onboarding-card__icon {
-        font-size: 2.5rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px; height: 52px;
+        border-radius: var(--r-full);
+        background: var(--accent-surface);
+        color: var(--accent-light);
         margin-bottom: var(--sp-4);
-        line-height: 1;
     }
 
     .onboarding-card h2 {
@@ -1043,6 +1136,9 @@ def apply_custom_css():
     }
 
     .onboarding-card__steps {
+        list-style: none;
+        padding: 0;
+        margin-bottom: 0;
         display: flex;
         gap: var(--sp-3);
         justify-content: center;
@@ -1054,56 +1150,26 @@ def apply_custom_css():
         display: flex;
         align-items: center;
         gap: var(--sp-2);
-        font-size: 0.8rem;
-        color: var(--text-tertiary);
+        font-size: 0.85rem;
+        color: var(--text-secondary);
     }
 
     .onboarding-card__step .num {
-        width: 20px; height: 20px;
+        width: 22px; height: 22px;
         border-radius: 50%;
         background: var(--accent-surface);
         color: var(--accent-light);
-        font-size: 0.65rem;
+        font-size: 0.7rem;
         font-weight: 700;
         display: flex;
         align-items: center;
         justify-content: center;
     }
 
-    /* ===== 17d. COMPACT METRICS ===== */
-    .metrics-bar {
-        display: flex;
-        gap: var(--sp-3);
-        flex-wrap: wrap;
-        margin-bottom: var(--sp-5);
-    }
-
-    .metrics-bar__item {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--sp-2);
-        padding: var(--sp-2) var(--sp-4);
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--r-full);
-        font-size: 0.8rem;
-        box-shadow: var(--shadow-sm);
-    }
-
-    .metrics-bar__label {
-        color: var(--text-tertiary);
-        font-weight: 500;
-    }
-
-    .metrics-bar__value {
-        color: var(--text-primary);
-        font-weight: 700;
-    }
-
     /* ===== 18. RESPONSIVE (mobile-first) ===== */
 
     /* Base: phones (<640px) */
-    .main .block-container {
+    [data-testid="stMainBlockContainer"] {
         padding: var(--sp-3) var(--sp-3) var(--sp-8);
         padding-bottom: calc(var(--sp-8) + env(safe-area-inset-bottom, 0px));
     }
@@ -1126,8 +1192,6 @@ def apply_custom_css():
     .info-block p, .info-block div { font-size: 0.825rem; }
 
     .steps-grid { grid-template-columns: 1fr; }
-    .metrics-bar { gap: var(--sp-2); }
-    .metrics-bar__item { font-size: 0.75rem; padding: var(--sp-2) var(--sp-3); }
     .team-inline { font-size: 0.8rem; }
     .team-inline__name { font-size: 0.75rem; }
     .team-grid__item img { width: 56px; height: 56px; }
@@ -1135,14 +1199,14 @@ def apply_custom_css():
     .onboarding-card { padding: var(--sp-5) var(--sp-4); margin: var(--sp-4) auto; }
 
     /* Touch-friendly */
-    .stButton > button { min-height: 44px; }
+    .stButton button { min-height: 44px; }
     .stTextInput > div > div > input { min-height: 44px; }
     .stRadio > div > label { min-height: 44px; display: flex; align-items: center; }
-    .stDownloadButton > button { min-height: 44px; }
+    .stDownloadButton button { min-height: 44px; }
 
     /* Tablets (>=640px) */
     @media (min-width: 640px) {
-        .main .block-container { padding: var(--sp-5) var(--sp-5) var(--sp-10); }
+        [data-testid="stMainBlockContainer"] { padding: var(--sp-5) var(--sp-5) var(--sp-10); }
         .pkmn-moves { grid-template-columns: 1fr 1fr; }
         .team-grid { grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); }
         .pkmn-card__name { font-size: 1.25rem; }
@@ -1158,7 +1222,7 @@ def apply_custom_css():
 
     /* Desktop (>=1024px) */
     @media (min-width: 1024px) {
-        .main .block-container { padding: var(--sp-6) var(--sp-6) var(--sp-10); max-width: 1100px; }
+        [data-testid="stMainBlockContainer"] { padding: var(--sp-6) var(--sp-6) var(--sp-10); max-width: 1100px; }
         .pkmn-card__body { padding: var(--sp-6) var(--sp-8); }
         .pkmn-card__sprite { width: 72px; height: 72px; }
         .pkmn-card__name { font-size: 1.35rem; }
@@ -1239,6 +1303,35 @@ def apply_custom_css():
         font-size: 0.8rem;
         color: var(--text-secondary);
         line-height: 1.45;
+    }
+
+    /* ===== 19b. RESULTS ===== */
+    .results-heading {
+        font-size: 1.1rem !important;
+        font-weight: 800 !important;
+        letter-spacing: -0.01em;
+        color: var(--text-primary) !important;
+        margin: var(--sp-8) 0 var(--sp-3) 0 !important;
+        padding: 0 0 var(--sp-2) 0 !important;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .pkmn-card__section-hint {
+        margin-left: auto;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        text-transform: none;
+        color: var(--text-tertiary);
+    }
+
+    .trunc-notice { margin-bottom: var(--sp-4); }
+    .trunc-notice p { color: var(--text-primary); }
+
+    /* Phones: two cards per row are stacked by Streamlit; keep stat rows from overflowing */
+    @media (max-width: 480px) {
+        .pkmn-stat { flex-wrap: wrap; row-gap: 0; }
+        .pkmn-stat__value { white-space: normal; }
+        .summary-meta span { font-size: 0.75rem; }
     }
 
     /* ===== 20. REDUCED MOTION ===== */

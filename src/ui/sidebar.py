@@ -60,7 +60,7 @@ def render_sidebar():
             placeholder="Enter your API key...",
         )
 
-        if st.button("Set API Key", type="primary", width="stretch"):
+        if st.button("Set API Key", type="secondary" if st.session_state.user_api_key else "primary", width="stretch"):
             if api_key_input and api_key_input.strip():
                 st.session_state.user_api_key = api_key_input.strip()
                 st.session_state.analyzer = None
@@ -126,7 +126,7 @@ def render_sidebar():
             """
             <div class="sidebar-about">
                 <strong>VGC Analysis Tool</strong><br>
-                Powered by Google Gemini 2.5<br><br>
+                Powered by Google Gemini<br><br>
                 Instant Japanese Translation<br>
                 Professional Team Analysis<br>
                 Export Ready Formats
@@ -259,7 +259,7 @@ def render_image_analysis_section(analysis_result: Dict[str, Any]):
 
     if total_ev_spreads > 0:
         st.success(
-            f"Enhanced Analysis: Found {total_ev_spreads} additional EV spread{'s' if total_ev_spreads != 1 else ''} from team images"
+            f"Enhanced Analysis: Found {total_ev_spreads} additional spread{'s' if total_ev_spreads != 1 else ''} from team images"
         )
         with st.expander("View Additional EV Spreads", expanded=False):
             for i, img_analysis in enumerate(image_analyses):
@@ -268,7 +268,8 @@ def render_image_analysis_section(analysis_result: Dict[str, Any]):
                     st.write(f"**From Image {i+1}:**")
                     for ev_spread in ev_spreads:
                         spread_format = ev_spread.get("format", "Unknown")
-                        st.code(f"{spread_format} (Total: {ev_spread.get('total', 'Unknown')} EVs)")
+                        unit = "SP" if ev_spread.get("stat_system") == "SP" else "EVs"
+                        st.code(f"{spread_format} (Total: {ev_spread.get('total', 'Unknown')} {unit})")
                     st.divider()
     else:
         st.info("Team images analyzed for additional details")

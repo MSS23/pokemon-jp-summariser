@@ -200,9 +200,9 @@ def render_settings_page():
         """
         <div class="page-section">
             <h3>Display Preferences</h3>
-            <p style="color: var(--text-secondary); font-size: 0.9rem;">
-                Display preferences coming soon. Stay tuned for theme customization,
-                default export formats, and analysis depth controls.
+            <p style="color: var(--text-secondary); font-size: 0.9rem; margin: 0;">
+                Switch between dark and light mode with <strong>Appearance</strong> in the sidebar.
+                Default export formats and analysis depth controls are coming later.
             </p>
         </div>
         """,
@@ -226,14 +226,7 @@ def render_help_page():
     )
 
     # Getting started
-    st.markdown(
-        """
-        <div class="page-section">
-            <h3>Getting Started</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Getting Started</h2>', unsafe_allow_html=True)
 
     st.markdown(
         """
@@ -264,14 +257,7 @@ def render_help_page():
     )
 
     # Supported sites
-    st.markdown(
-        """
-        <div class="page-section" style="animation-delay: 0.1s;">
-            <h3>Supported Sites</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Supported Sites</h2>', unsafe_allow_html=True)
 
     st.markdown("""
 - **note.com** - Japanese VGC articles and team showcases
@@ -281,14 +267,7 @@ def render_help_page():
 """)
 
     # Tips
-    st.markdown(
-        """
-        <div class="page-section" style="animation-delay: 0.2s;">
-            <h3>Tips for Best Results</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Tips for Best Results</h2>', unsafe_allow_html=True)
 
     st.markdown("""
 - Use URLs from reputable VGC content creators
@@ -298,14 +277,7 @@ def render_help_page():
 """)
 
     # API Usage
-    st.markdown(
-        """
-        <div class="page-section" style="animation-delay: 0.3s;">
-            <h3>API Usage & Limits</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">API Usage & Limits</h2>', unsafe_allow_html=True)
 
     st.markdown("""
 This application uses Google's Gemini API for analysis.
@@ -350,14 +322,7 @@ def render_switch_translation_page():
         unsafe_allow_html=True,
     )
 
-    st.markdown(
-        """
-        <div class="page-section">
-            <h3>Coming Soon</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Coming Soon</h2>', unsafe_allow_html=True)
 
     st.markdown(
         """
@@ -382,16 +347,7 @@ def render_switch_translation_page():
         unsafe_allow_html=True,
     )
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    st.markdown(
-        """
-        <div class="page-section">
-            <h3>Upload Team Screenshot</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Upload Team Screenshot</h2>', unsafe_allow_html=True)
 
     uploaded_file = st.file_uploader(
         "Choose a Nintendo Switch screenshot...",
@@ -400,7 +356,7 @@ def render_switch_translation_page():
     )
 
     if uploaded_file is not None:
-        st.image(uploaded_file, caption="Uploaded Team Screenshot", use_column_width=True)
+        st.image(uploaded_file, caption="Uploaded Team Screenshot", width="stretch")
         st.info("Image processing functionality will be implemented soon.")
 
     st.markdown(

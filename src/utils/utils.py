@@ -953,8 +953,12 @@ def create_pokepaste(pokemon_team: List[Dict], team_name: str = "VGC Team") -> s
         ability = field(pokemon, "ability")
         if ability:
             lines.append(f"Ability: {ability}")
+        # Champions: Showdown imports default to Level 100 and its exporter drops Tera when useStatPoints is on
+        champions = pokemon.get("stat_system") == "SP"
+        if champions:
+            lines.append("Level: 50")
         tera_type = field(pokemon, "tera_type")
-        if tera_type:
+        if tera_type and not champions:
             lines.append(f"Tera Type: {tera_type}")
 
         # EVs: prefer the "252/0/4/..." string, fall back to the ev_spread dict

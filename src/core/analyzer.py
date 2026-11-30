@@ -143,7 +143,7 @@ class GeminiVGCAnalyzer:
 
         try:
             # Enhanced content preprocessing for better analysis
-            processed_content = self._preprocess_content_for_analysis(content)
+            processed_content, truncated_chars = self._preprocess_content_for_analysis(content)
             
             # Detect content formats for intelligent extraction
             detected_formats = self._detect_content_formats(content)
@@ -165,7 +165,7 @@ class GeminiVGCAnalyzer:
             from datetime import datetime
             result["is_cached_result"] = False
             result["analysis_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-
+            result["truncated_chars"] = truncated_chars  # chars cut by Config.MAX_CONTENT_CHARS; 0 if none
 
             return result
 
@@ -622,12 +622,11 @@ class GeminiVGCAnalyzer:
             return f"**INTELLIGENT EXTRACTION SYSTEM - DETECTED FORMATS & PROTOCOLS:**\n" + "\n".join(hints)
         return ""
 
-    def _preprocess_content_for_analysis(self, content: str) -> str:
-        """Preprocess content to improve analysis accuracy.
+    def _preprocess_content_for_analysis(self, content: str) -> tuple[str, int]:
+        """Clean noise, then cap at Config.MAX_CONTENT_CHARS.
 
-        Gemini 2.5 Flash has a 1M token context window (~4M chars),
-        so we clean noise but preserve all article content to avoid
-        dropping Pokemon data from the end of longer articles.
+        Returns (processed_content, truncated_chars), where truncated_chars is
+        how many characters the cap removed (0 when nothing was cut).
         """
         # Remove excessive whitespace but preserve newlines for structure
         content = re.sub(r'\n\s*\n\s*\n', '\n\n', content)
@@ -651,18 +650,11 @@ class GeminiVGCAnalyzer:
 
         result = '\n'.join(cleaned_lines).strip()
 
-        # Safety cap: truncate only truly enormous pages (well within Gemini limits)
-        max_chars = 30000
-        if len(result) > max_chars:
-            # Try to cut at a paragraph boundary
-            truncated = result[:max_chars]
-            last_break = truncated.rfind('\n\n')
-            if last_break > max_chars * 0.8:
-                result = truncated[:last_break]
-            else:
-                result = truncated
-
-        return result
+        # Single truncation point for URL and pasted text, at sentence/paragraph boundaries
+        truncated = self.scraper._truncate_content_smartly(result)
+        if len(truncated) < len(result):
+            logger.warning(f"Article truncated: {len(result) - len(truncated)} chars over the cap dropped")
+        return truncated, len(result) - len(truncated)
     
     def _generate_standard(self, prompt: str, content: str) -> Dict[str, Any]:
         """Standard generation approach"""

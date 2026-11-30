@@ -1,301 +1,91 @@
-# API Documentation
+# Python API
 
-## Core Classes
+The main entry points inside `src/`. This is not a web API: the app has no HTTP backend.
+Imports assume `src/` is on `sys.path` (as `app.py` and `pytest` set up). Last checked
+against the code: 2026-11-30. For how the pieces fit together see `ARCHITECTURE.md`.
 
-### GeminiVGCAnalyzer
-
-**Location**: `src/core/analyzer.py`
-
-The main analysis engine that orchestrates VGC content analysis using Google Gemini AI.
-
-#### Constructor
+## `core.analyzer.GeminiVGCAnalyzer`
 
 ```python
-analyzer = GeminiVGCAnalyzer()
+from core.analyzer import GeminiVGCAnalyzer
+
+analyzer = GeminiVGCAnalyzer(api_key=user_key)   # the app passes the key from the sidebar
+analyzer.model_name                              # Config.get_gemini_model(), default "gemini-3.8-flash"
+
+text = analyzer.scrape_article(url)              # str | None (delegates to ArticleScraper)
+result = analyzer.analyze_article(text)          # text only
+result = analyzer.analyze_article_with_images(text, url)  # text, then up to 3 page images if spreads are incomplete
 ```
 
-Initializes the analyzer with:
-- Gemini API configuration
-- Text and vision models (`GEMINI_MODEL`, default `gemini-3.8-flash`)
-- Generation config optimized for VGC analysis
-- Helper components (scraper, validator)
+- Calls Gemini with `response_schema=core.schema.TeamAnalysis` (JSON output).
+- Article text is cleaned and capped at `Config.MAX_CONTENT_CHARS` (50,000 characters),
+  then fenced with `core.prompts.wrap_article()`.
+- Auth, quota and rate-limit failures raise `utils.errors.APILimitError` on the first
+  failure (no retries). Use `get_user_friendly_api_error_message(err)` for UI text.
 
-#### Methods
+### Result dict
 
-##### `analyze_article(content: str, url: str = None) -> Dict[str, Any]`
+Built by `core.schema.to_result_dict()` and then validated. Main keys:
 
-Analyzes VGC article content and returns comprehensive team analysis.
+| Key | Notes |
+|---|---|
+| `title`, `author`, `regulation` | Strings from the article |
+| `game` | `"Champions"` or `"Scarlet/Violet"` |
+| `pokemon_team` | List of Pokemon dicts (below) |
+| `overall_strategy`, `team_strengths`, `team_weaknesses`, `team_synergies`, `meta_analysis`, `tournament_context` | Strings |
+| `full_translation`, `translation_notes`, `content_summary` | Strings |
+| `is_cached_result`, `analysis_timestamp` | Added by the app / analyzer |
+| `truncated_chars` | Characters dropped by the 50,000-char cap; 0 when nothing was cut. Not part of `TeamAnalysis`. |
 
-**Parameters:**
-- `content` (str): Article text to analyze
-- `url` (str, optional): Source URL for context and caching
+Each Pokemon: `name`, `ability`, `held_item`, `tera_type` (`"Not specified"` for Champions),
+`nature`, `moves`, `evs` (string), `ev_spread` (dict keyed `HP`, `Attack`, `Defense`,
+`Special Attack`, `Special Defense`, `Speed`, plus `total`), `ev_explanation`,
+`role_in_team`, and `stat_system` (`"EV"` = 252/508, `"SP"` = Champions Stat Points 32/66).
 
-**Returns:**
-```python
-{
-    "title": "Article title or summary",
-    "author": "Author name or 'Not specified'",
-    "regulation": "VGC regulation (e.g., 'Regulation G', 'M-C') or 'Not specified'",
-    "game": "'Champions' or 'Scarlet/Violet'",
-    "pokemon_team": [
-        {
-            "name": "Pokemon name with correct form",
-            "ability": "Pokemon ability",
-            "held_item": "Item name",
-            "tera_type": "Tera type ('Not specified' for Champions, which has no Tera)",
-            "stat_system": "'SP' (Champions Stat Points, 32/66) or 'EV' (Scarlet/Violet, 252/508); set from game",
-            "nature": "Pokemon nature",
-            "ev_spread": {
-                "HP": 252,
-                "Attack": 0,
-                "Defense": 0,
-                "Special Attack": 252,
-                "Special Defense": 4,
-                "Speed": 0,
-                "total": 508
-            },
-            "moves": ["Move 1", "Move 2", "Move 3", "Move 4"],
-            "ev_explanation": "Strategic reasoning for EV distribution",
-            "role_in_team": "Pokemon's strategic role"
-        }
-    ],
-    "overall_strategy": "Team strategy and synergies",
-    "tournament_context": "Tournament context if mentioned",
-    "translation_notes": "Translation notes and corrections",
-    "content_summary": "Brief summary of article content",
-    "analysis_confidence": 0.85,  # Confidence score (0.0-1.0)
-    "user_guidance": "Guidance for low confidence analyses"
-}
+## `core.scraper.ArticleScraper`
+
+- `scrape_article(url) -> str | None`: fetch and extract article text. note.com `/n/` URLs
+  use note's public JSON API first; Hatena Blog and liberty-note.com have site handling;
+  other pages use generic HTML extraction. All requests use the SSRF guard.
+- `validate_url(url) -> bool`
+
+## `core.pokemon_validator.PokemonValidator`
+
+- `apply_pokemon_validation(result) -> dict`: name/form corrections and spread checks
+  (EV or Stat Point limits from `core.schema.SPREAD_LIMITS`).
+- `fix_pokemon_name_translations(result) -> dict`
+- `is_valid_pokemon_name(name) -> bool`, `get_pokemon_suggestions(partial) -> list[str]`
+
+## `utils.config`
+
+- `Config.get_gemini_model() -> str`: `GEMINI_MODEL` from `.streamlit/secrets.toml`, then
+  env, then `Config.DEFAULT_GEMINI_MODEL` (`"gemini-3.8-flash"`).
+- `Config.MAX_CONTENT_CHARS = 50_000`: article text cap used by the analyzer.
+- `init_session_state()`: sets Streamlit session defaults (including `user_api_key`).
+
+API keys are not read from config. Users paste their key in the sidebar.
+
+## `utils.utils`
+
+- `assert_public_url(url)`: raises `ValueError` unless the URL is `http(s)` and resolves only
+  to public IPs. `SAFE_HOOKS` (uses `block_private_redirects`) must be passed as
+  `hooks=SAFE_HOOKS` on every request whose URL comes from users or scraped pages.
+- `create_pokepaste(pokemon_team, team_name="VGC Team") -> str`: Showdown paste; skips
+  placeholder values.
+- `get_pokemon_sprite_url(name, form=None) -> str`: Showdown animated sprite, PokeAPI
+  artwork fallback, then a placeholder.
+- `create_content_hash(content) -> str`: used for result cache keys.
+
+## Result cache (`app.py`)
+
+`_result_cache()` is a `@st.cache_resource` dict shared across sessions, keyed by
+`create_content_hash(f"{model}|{input_type}|{input}")`. Max 100 entries, in memory only.
+
+## Tests
+
+```bash
+.venv/Scripts/python -m pytest -q
 ```
 
-**Raises:**
-- `ValueError`: For invalid content, failed extraction, or analysis errors
-
-##### `scrape_article(url: str) -> Optional[str]`
-
-Scrapes article content from URL using multi-strategy approach.
-
-**Parameters:**
-- `url` (str): URL to scrape
-
-**Returns:**
-- `str`: Extracted article content
-- `None`: If extraction fails
-
-**Raises:**
-- `ValueError`: For invalid URLs or extraction failures
-
-##### `validate_url(url: str) -> bool`
-
-Validates if URL is accessible.
-
-**Parameters:**
-- `url` (str): URL to validate
-
-**Returns:**
-- `bool`: True if accessible, False otherwise
-
----
-
-### ArticleScraper
-
-**Location**: `src/core/scraper.py`
-
-Handles robust web scraping with multiple fallback strategies.
-
-#### Methods
-
-##### `scrape_article(url: str) -> Optional[str]`
-
-Multi-strategy article scraping with enhanced Japanese site support.
-
-**Strategies:**
-1. Standard headers with comprehensive browser simulation
-2. Mobile headers for mobile-optimized content
-3. Japanese-specific headers for better site compatibility
-4. Session-based retry with dynamic content delays
-
-**Parameters:**
-- `url` (str): URL to scrape
-
-**Returns:**
-- `str`: Extracted content
-- `None`: If all strategies fail
-
-##### `calculate_ui_content_ratio(content: str) -> float`
-
-Calculates ratio of UI/navigation content to actual content.
-
-**Parameters:**
-- `content` (str): Content to analyze
-
-**Returns:**
-- `float`: UI ratio (0.0-1.0, lower is better)
-
----
-
-### PokemonValidator
-
-**Location**: `src/core/pokemon_validator.py`
-
-Handles Pokemon name validation, form correction, and translation.
-
-#### Methods
-
-##### `fix_pokemon_name_translations(result: Dict[str, Any]) -> Dict[str, Any]`
-
-Corrects Pokemon names in analysis results using translation dictionary.
-
-**Features:**
-- Generation 9 Pokemon priority (Gholdengo, Ogerpon forms, etc.)
-- Hisuian form corrections (Arcanine-Hisui, etc.)
-- Treasures of Ruin distinction (Chi-Yu vs Chien-Pao)
-- Forces of Nature forme handling (Tornadus-Incarnate vs Tornadus-Therian)
-
-##### `apply_pokemon_validation(result: Dict[str, Any]) -> Dict[str, Any]`
-
-Applies comprehensive validation checks:
-- Invalid Paradox Pokemon forms (removes incorrect suffixes)
-- Regional form formatting (Hisui, Galar, Alola)
-- EV spread validation (0-252 range, divisible by 4, ≤508 total)
-
-##### `is_valid_pokemon_name(name: str) -> bool`
-
-Checks if a Pokemon name appears valid.
-
-##### `get_pokemon_suggestions(partial_name: str) -> List[str]`
-
-Returns Pokemon name suggestions for partial input.
-
----
-
-## Configuration
-
-### Config Class
-
-**Location**: `src/utils/config.py`
-
-Manages application configuration and API keys.
-
-#### Methods
-
-##### `get_google_api_key() -> str`
-
-Retrieves Google Gemini API key from environment or secrets.
-
-**Priority:**
-1. `GOOGLE_API_KEY` environment variable
-2. Streamlit secrets (`st.secrets.google_api_key`)
-
-**Raises:**
-- `ValueError`: If no API key found
-
----
-
-### CacheManager
-
-**Location**: `src/utils/cache_manager.py`
-
-Intelligent caching system for analysis results.
-
-#### Methods
-
-##### `get(content: str, url: str = None) -> Optional[Dict]`
-
-Retrieves cached analysis result.
-
-##### `set(content: str, result: Dict, url: str = None)`
-
-Stores analysis result with TTL-based expiration.
-
-**Features:**
-- Content hashing for duplicate detection
-- TTL-based cache expiration
-- URL-based cache keys for context
-
----
-
-## Error Handling
-
-### Exception Types
-
-#### `ValueError`
-Raised for:
-- Invalid or empty content
-- URL validation failures
-- JSON parsing errors
-- API authentication failures
-
-### Error Context
-
-Enhanced error messages provide:
-- Specific failure reasons
-- Suggested remediation steps
-- Context about content type or site
-- Alternative input methods
-
-### Example Error Handling
-
-```python
-try:
-    result = analyzer.analyze_article(content, url)
-except ValueError as e:
-    if "content too short" in str(e):
-        # Handle short content
-        pass
-    elif "json" in str(e).lower():
-        # Handle parsing errors
-        pass
-    elif "extraction failed" in str(e):
-        # Handle scraping failures
-        pass
-```
-
----
-
-## Performance Considerations
-
-### Caching Strategy
-- Content-based hashing prevents duplicate analyses
-- TTL expiration ensures fresh results
-- URL context for cache invalidation
-
-### API Optimization
-- Gemini 2.5 Flash Lite for optimal speed/quality balance
-- Content preprocessing prioritizes VGC-relevant text
-- Fallback strategies reduce API calls
-
-### Memory Management
-- Content truncation at 8000 characters
-- Smart content filtering removes UI elements
-- Efficient Pokemon name translation dictionaries
-
----
-
-## Rate Limits
-
-### Google Gemini API
-- Model: `GEMINI_MODEL` (default `gemini-3.8-flash`)
-- Higher quota than Pro models
-- Configurable generation parameters
-
-### Recommended Usage
-- Implement request throttling for batch processing
-- Use caching to minimize redundant API calls
-- Monitor API quotas in production
-
----
-
-## Testing
-
-### Unit Tests
-Located in `tests/` directory:
-- `test_integration.py`: End-to-end workflow tests
-- `test_comprehensive_ev.py`: EV extraction validation
-
-### Real-World Validation
-Comprehensive testing against 8 diverse Japanese VGC articles:
-- note.com dynamic content
-- Tournament reports
-- Team construction articles
-- Player spotlights
+Offline tests live in `tests/` (SSRF guard, paste export, API errors, model config, name
+corrections, Champions Stat Points, content truncation).

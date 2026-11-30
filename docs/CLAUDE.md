@@ -1,200 +1,85 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code when working with this Pokemon VGC analysis application.
+Guidance for coding agents working on this repo. Last checked against the code: 2026-11-30.
 
-## Project Overview
+## What this is
 
-This is a modular Pokemon VGC (Video Game Championships) article analysis application built with Streamlit. The application analyzes Japanese Pokemon VGC articles using Google Gemini AI to provide comprehensive team composition analysis, translations, EV explanations, and team showcases with Pokemon sprites.
+A single Streamlit app that turns Japanese Pokemon VGC team reports (note.com, Hatena Blog,
+liberty-note.com, other public blogs) into English: a Showdown paste, EV / Stat Point
+spreads with the author's reasoning, strategy notes and a full translation. Google Gemini
+does the analysis with the **user's own API key** (BYOK).
 
-## Development Commands
+Supports **Scarlet/Violet** (EVs, 252/508, Tera) and **Pokemon Champions** (Stat Points,
+32/66, Mega Evolution, no Tera). Gemini returns a `game` field and the app sets each
+Pokemon's `stat_system` to `"EV"` or `"SP"` from it.
 
-### Main Application
+## Dev commands
+
 ```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the application
-streamlit run app.py
-
-# Code quality checks
-python -m black .
-python -m flake8 .
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements-dev.txt   # .venv/bin/python on macOS/Linux
+.venv/Scripts/python -m streamlit run app.py                    # http://localhost:8501
+.venv/Scripts/python -m pytest -q
+.venv/Scripts/ruff check .
 ```
 
-## Application Architecture
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` on pull requests and
+pushes to `main`. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.
+`.pre-commit-config.yaml` is optional local tooling and is not run in CI.
 
-### Clean Modular Structure
+## Configuration
+
+- **API key:** none in config. Users paste a Gemini key in the sidebar; it stays in their
+  Streamlit session. Do not add `GOOGLE_API_KEY` as a required setting or read keys from env.
+- **`GEMINI_MODEL`** (optional): env var or `.streamlit/secrets.toml`. Default
+  `gemini-3.8-flash` (`Config.DEFAULT_GEMINI_MODEL`, read via `Config.get_gemini_model()`).
+  Do not send `temperature` / `top_p` / `top_k`; newer Gemini models reject them.
+
+## Layout
+
 ```
-Pokemon Translation Web App/
-├── app.py                     # Main Streamlit application entry point
-├── config.py                  # Configuration management
-├── vgc_analyzer.py           # Core VGC analysis logic
-├── ui_components.py          # Streamlit UI components
-├── utils.py                  # Utility functions
-├── cache_manager.py          # Caching functionality
-├── requirements.txt          # Python dependencies
-├── database/                 # Database models and operations
-│   ├── models.py            # SQLAlchemy models
-│   ├── crud.py              # Database operations
-│   └── __init__.py
-├── .streamlit/
-│   ├── config.toml          # Streamlit configuration
-│   └── secrets.toml         # API keys and secrets
-├── cache/                   # Analysis result cache
-├── streamlit-app/logs/      # Application logs
-└── CLAUDE.md               # Project documentation
-```
-
-### Key Features
-- **Modular architecture**: Clean separation of concerns across multiple focused modules
-- **Google Gemini AI integration**: Advanced VGC analysis with specialized prompts
-- **Pokemon sprite display**: Automatic sprite fetching from PokeAPI
-- **Clean UI components**: Professional team showcase with hover effects
-- **Export functionality**: Download translations and pokepaste formats
-- **Caching system**: Intelligent caching for improved performance
-- **Database integration**: Optional SQLite database for team storage
-- **Responsive design**: Works well on desktop and mobile
-
-## Core Modules
-
-### Main Application (app.py)
-- `VGCAnalysisApp`: Main application class that orchestrates all functionality
-- Clean, focused entry point with proper error handling
-- Session state management for analysis results
-
-### VGC Analyzer (vgc_analyzer.py)
-- `GeminiVGCAnalyzer`: Core analysis engine using Google Gemini
-- `scrape_article(url)`: Extracts content from Japanese VGC article URLs
-- `validate_url(url)`: Validates article URLs before processing
-- `analyze_article(content)`: Uses specialized VGC prompt for comprehensive analysis
-
-### Configuration (config.py)
-- `Config`: Centralized configuration management
-- API key handling with fallbacks
-- Translation dictionaries for Pokemon, moves, and items
-
-### UI Components (ui_components.py)
-- Modular Streamlit UI components for different sections
-- Professional styling with custom CSS
-- Export functionality for translations and pokepaste format
-
-### Utilities (utils.py)
-- Pokemon sprite fetching from PokeAPI
-- EV spread parsing and validation
-- Content hashing and validation functions
-
-### Cache Manager (cache_manager.py)
-- `CacheManager`: Intelligent caching system for analysis results
-- TTL-based cache expiration
-- Performance optimization for repeated analyses
-
-### Helper Functions
-- `get_pokemon_sprite_url(name)`: Fetches Pokemon sprites from PokeAPI
-- `create_pokepaste(team, name)`: Generates pokepaste format for team export
-
-## Environment Configuration
-
-### Required Configuration
-```bash
-# Google API Key (Required)
-GOOGLE_API_KEY=your_gemini_api_key_here
+app.py              Routing, process_analysis(), in-memory result cache (_result_cache)
+src/core/
+  scraper.py        ArticleScraper (note.com JSON API, Hatena, liberty-note, HTML fallback)
+  analyzer.py       GeminiVGCAnalyzer (preprocess, Gemini call, image merge, validation)
+  prompts.py        Analysis prompt; wrap_article() fences untrusted article text
+  schema.py         Pydantic TeamAnalysis response_schema; SPREAD_LIMITS; to_result_dict()
+  pokemon_validator.py  Name/form corrections, spread validation (EV or SP)
+src/ui/             components.py, sidebar.py, pages.py, css.py
+src/utils/          config.py, utils.py (SSRF guard, sprites, paste), image_analyzer.py, errors.py
+src/data/translations.py  Japanese to English tables
+tests/              Offline pytest suite (pythonpath = src)
 ```
 
-### Streamlit Secrets (.streamlit/secrets.toml)
-```toml
-google_api_key = "your_api_key_here"
-```
+Imports inside `src/` are top-level (`from core.analyzer import ...`, `from utils.config import ...`)
+because pytest and the app put `src/` on the path.
 
-## Application Features
+## Facts that are easy to get wrong
 
-### 1. Article Analysis
-- Japanese VGC article URL input
-- Manual text input option
-- Real-time content scraping and validation
-- Comprehensive AI-powered analysis
+- Article text is capped at **50,000 characters** (`Config.MAX_CONTENT_CHARS`) in
+  `analyzer._preprocess_content_for_analysis`, the single truncation point for URL and pasted
+  text. The result dict carries `truncated_chars` (0 when nothing was cut). It was 30,000
+  before commit `bae2b4b`.
+- Gemini output is **structured JSON** (`response_schema=TeamAnalysis`), not free text parsing.
+- Image analysis runs only for URLs, only when the text result lacks six full spreads, and
+  sends at most **3** images (`MAX_IMAGE_CALLS`).
+- Spread limits: EV 252/508, Champions Stat Points 32/66 (`schema.SPREAD_LIMITS`). EVs step
+  by 4; Stat Points do not.
+- Result cache: process-wide dict, keyed by model + input, max **100** entries, lost on
+  restart. No SQLite, no `CacheManager`.
+- Sprites: Showdown animated sprites first, PokeAPI static artwork as fallback. PokeAPI is
+  not used for team data.
+- Every outbound fetch (article, redirects, images) goes through the SSRF guard in
+  `src/utils/utils.py`. Keep it that way for any new fetch.
+- Rendered strings must go through `ui.components.esc()` (HTML escaping).
 
-### 2. Team Showcase
-- Pokemon sprite display with PokeAPI integration
-- Detailed team member cards with hover effects
-- EV spread analysis with strategic explanations
-- Move sets and item information
+## Not in this repo any more
 
-### 3. Export Functionality
-- **Translation Download**: Complete article translation as .txt file
-- **Pokepaste Export**: Team in standard pokepaste format for easy importing
+`streamlit-app/`, `shared/`, `react-app/`, `database/`, `cache_manager.py`, `vgc_analyzer.py`,
+a flat `config.py`, and the FastAPI backend (`app/backend/*`, deleted in `e0edf6d`). Do not
+recreate them from old docs. `docs/historical/` holds archived material only.
 
-### 4. EV Analysis Details
-The application provides comprehensive EV explanations including:
-- Speed benchmarks and tier positioning
-- Survival calculations with specific percentages
-- Damage output optimization
-- Team synergy considerations
-- Meta-specific reasoning
+## Docs to keep in sync
 
-## AI Integration
-
-### Specialized VGC Prompt
-The application uses a comprehensive 380+ line prompt that includes:
-- Japanese to English translation mappings for Pokemon, moves, abilities
-- EV spread validation and explanation requirements
-- Team composition analysis guidelines
-- Meta relevance assessment criteria
-
-### Gemini Model Configuration
-- **Text Model**: `gemini-3.8-flash` by default (GA, structured output + image input); override with `GEMINI_MODEL`. No sampling params (`temperature`/`top_p`/`top_k`): Gemini 3.5+ ignores them and future models return HTTP 400.
-- **Vision Model**: same as the text model (`GEMINI_MODEL`)
-- **Content Limit**: 8000 characters for analysis
-- **Output Format**: Structured JSON with team data and translations
-
-## Common Use Cases
-
-### Analyzing Tournament Reports
-1. Input Japanese tournament report URL
-2. Receive English translation with team breakdowns
-3. Download pokepaste for team importing
-4. Study EV reasoning and strategy explanations
-
-### Team Study and Research
-1. Paste Japanese team building article text
-2. Get detailed Pokemon role analysis
-3. Understand EV investment strategies
-4. Export for further analysis or sharing
-
-## Troubleshooting
-
-### API Key Issues
-- Ensure Google API key is set in `.streamlit/secrets.toml`
-- Verify Gemini API access and quota
-- Check environment variable `GOOGLE_API_KEY` as fallback
-
-### Pokemon Sprite Loading
-- Application uses PokeAPI for sprite fetching
-- Handles name variations and special characters
-- Falls back to default image on API errors
-
-### Article Scraping
-- Supports most common Japanese Pokemon sites
-- Handles dynamic content and various HTML structures
-- Includes user agent headers for compatibility
-
-## Development Notes
-
-### Code Style
-- Single-file architecture for simplicity
-- Clear function separation and documentation
-- Consistent error handling throughout
-- Responsive UI design with CSS styling
-
-### Extension Points
-- Easy to add new Pokemon data sources
-- Modular AI prompt system for customization
-- Expandable export formats
-- Additional language support capabilities
-
-## Important Instructions
-When working with this application:
-1. **Always test URL validation** before processing articles
-2. **Verify EV spread formats** (should be multiples of 4, totaling 508)
-3. **Handle missing data gracefully** with "Not specified" fallbacks
-4. **Maintain VGC terminology accuracy** in translations
-5. **Test export functionality** for both translation and pokepaste outputs
+`README.md`, `docs/ARCHITECTURE.md`, this file, and `.env.example` when you change setup,
+config, layout or behaviour.
