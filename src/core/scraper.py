@@ -2,10 +2,12 @@
 Article scraper for VGC content with robust multi-strategy approach.
 """
 
+import copy
 import json
 import re
+import unicodedata
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
 from typing import Optional
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 import time
@@ -17,6 +19,71 @@ from utils.utils import assert_public_url, SAFE_HOOKS
 # Configure logging for debugging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Per-site article containers ("content", first match with real text wins), in-page chrome removed before
+# extraction ("strip"), inline runs that need a space between them ("spaced"), and short footer lines to drop
+# ("noise"). Selectors were read off the saved pages listed in tests/fixtures/sites/SOURCES.md.
+SITE_RULES = {
+    "note": {"domains": ("note.com",), "content": (), "strip": ()},
+    "hatena": {
+        "domains": ("hatenablog.com", "hatenablog.jp", "hatenadiary.jp", "hatenadiary.com", "hateblo.jp"),
+        "content": (),  # handled by _extract_hatenablog_content_specialized
+        "strip": (".sleeping-ads", ".table-of-contents", ".entry-footer", ".social-buttons", ".hatena-star-container",
+                  ".customized-footer", "#box2", ".comment-box", ".related-entries"),
+    },
+    "liberty-note": {  # WordPress theme: article body is section.content inside .postContents
+        "domains": ("liberty-note.com",),
+        "content": ("section.content", ".postContents", ".post_content", ".entry-content", "article"),
+        "strip": (".outline", ".l-sidebar", ".prevNext", ".profile", ".related", ".viral", ".share", ".sns",
+                  "#comments", ".comment-respond", ".l-footerTop"),
+    },
+    "fc2": {
+        "domains": ("fc2.com",),
+        "content": (".entry_body", ".entry-body", ".entry_text", ".entry", "#main"),
+        "strip": (".entry_footer", ".fc2_footer", ".entry_state", ".fc2button-clap", ".relate_dl", "#sidemenu"),
+        "noise": (r"Tweet", r"カテゴリ\s*[:：]", r"CM\s*[:：]?\s*\d", r"TB\s*[:：]?\s*\d", r"テーマ\s*[:：]",
+                  r"ジャンル\s*[:：]"),
+    },
+    "livedoor": {  # livedoor Blog also hands out *.livedoor.blog and *.blog.jp addresses
+        "domains": ("blog.livedoor.jp", "livedoor.blog", "blog.jp"),
+        "content": (".article-body-inner", ".article-body", "#article-contents", ".article-body-more", "article"),
+        "strip": ("#article-options", ".article-footer", "#comments", ".article-pager", ".sidebody", "#sidebar"),
+    },
+    "yakkun": {  # yakkun.com/bbs/party/... is EUC-JP; per-Pokémon data sits in ul.pokemon_list
+        "domains": ("yakkun.com",),
+        "content": ("main#contents", "#contents", "main"),
+        "strip": (".vote", ".header_vote_container", "form", "footer", "aside", "#menu_holder", "nav", ".ad",
+                  ".tweet_button", ".tag_list"),
+        "spaced": (".party_img a", ".list_basic span", ".list_move a"),
+        "noise": (r"スポンサーリンク", r"この構築を(ポスト|ツイート)する", r"コメント\s*\(\d+件\)", r"コメントを投稿",
+                  r"▲\s*ページの先頭へ"),
+    },
+    # Ameblo and Seesaa: selectors from their current templates, no fixtures (no recent VGC team reports found there).
+    "ameblo": {
+        "domains": ("ameblo.jp",),
+        "content": ('[data-uranus-component="entryBody"]', ".skin-entryBody", "#entryBody", "article"),
+        "strip": (".skin-entryFoot", ".skin-reblogArea", '[data-uranus-component="entryFooter"]', ".js-entryWrapper aside"),
+    },
+    "seesaa": {
+        "domains": ("seesaa.net",),
+        "content": (".article-body", ".text", ".blogbody", "article"),
+        "strip": (".article-info", ".article-footer", ".share", "#comment", "#trackback"),
+    },
+}
+
+# Tags that start a new line when an element is rendered to text.
+_BLOCK_TAGS = ["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table", "ul", "ol", "dl", "dt", "dd",
+               "blockquote", "pre", "section", "article", "header", "footer", "figure", "figcaption", "hr", "main",
+               "aside", "nav", "form"]
+
+
+def _site_for(url: str) -> Optional[str]:
+    """Route by parsed hostname (exact or dot-suffix), so liberty-note.com or ?u=note.com never look like note.com."""
+    host = (urlparse(url or "").hostname or "").lower()
+    for site, rules in SITE_RULES.items():
+        if any(host == d or host.endswith("." + d) for d in rules["domains"]):
+            return site
+    return None
 
 
 class ArticleScraper:
@@ -54,9 +121,9 @@ class ArticleScraper:
 
     def _select_strategies(self, url: str) -> list:
         """Order scraping strategies by likelihood of success for the given domain."""
-        url_lower = url.lower()
+        site = _site_for(url)
 
-        if "note.com" in url_lower:
+        if site == "note":
             # note.com often needs session establishment for full content
             return [
                 self._scrape_with_session_retry,
@@ -64,7 +131,7 @@ class ArticleScraper:
                 self._scrape_with_standard_headers,
                 self._scrape_with_mobile_headers,
             ]
-        elif any(d in url_lower for d in ["hatenablog.com", "hatenablog.jp", "hatenadiary.jp"]):
+        elif site == "hatena":
             # Hatenablog responds best to Japanese Accept-Language headers
             return [
                 self._scrape_with_japanese_headers,
@@ -72,7 +139,7 @@ class ArticleScraper:
                 self._scrape_with_mobile_headers,
                 self._scrape_with_session_retry,
             ]
-        elif "liberty-note.com" in url_lower:
+        elif site == "liberty-note":
             return [
                 self._scrape_with_standard_headers,
                 self._scrape_with_japanese_headers,
@@ -106,7 +173,7 @@ class ArticleScraper:
         url = self._clean_url(url)
 
         # For note.com, try API-based extraction first (bypasses SPA rendering)
-        if "note.com" in url.lower() and "/n/" in url.lower():
+        if _site_for(url) == "note" and "/n/" in urlparse(url).path:
             logger.info("Attempting note.com API-based extraction")
             api_content = self._scrape_note_com_api(url)
             if api_content:
@@ -237,80 +304,48 @@ class ArticleScraper:
     def _process_response_content(self, response) -> Optional[str]:
         """Enhanced content processing from HTTP response with note.com specialization"""
         try:
-            
-            # Enhanced encoding detection and handling with special Hatenablog support
-            if response.encoding is None or response.encoding.lower() in ['iso-8859-1', 'ascii']:
-                # Force UTF-8 for Japanese content
-                response.encoding = 'utf-8'
-            
-            # Enhanced Japanese text handling - especially critical for Hatenablog
-            try:
-                # First attempt: Direct UTF-8 decoding
-                html_content = response.content.decode('utf-8', errors='ignore')
-            except UnicodeDecodeError:
-                try:
-                    # Second attempt: Try with different encodings common in Japanese sites
-                    html_content = response.content.decode('shift_jis', errors='ignore')
-                except UnicodeDecodeError:
-                    try:
-                        # Third attempt: EUC-JP encoding
-                        html_content = response.content.decode('euc-jp', errors='ignore')
-                    except UnicodeDecodeError:
-                        # Final fallback to response.text with encoding set
-                        html_content = response.text
-            
-            # Additional encoding fix for Hatenablog domains
-            if any(domain in response.url for domain in ["hatenablog.com", "hatenablog.jp", "hatenadiary.jp"]):
-                # Ensure proper Unicode normalization for Japanese content
-                import unicodedata
-                html_content = unicodedata.normalize('NFKC', html_content)
-
+            html_content = self._decode_html(response)
             soup = BeautifulSoup(html_content, "html.parser")
+            for element in soup(["script", "style", "noscript", "template", "iframe"]):
+                element.decompose()
 
-            # Match by hostname so unrelated domains like liberty-note.com don't trigger note.com selectors
-            response_host = urlparse(response.url).hostname or ""
+            site = _site_for(response.url)
+            if site:
+                for selector in SITE_RULES[site]["strip"]:
+                    for element in soup.select(selector):
+                        element.decompose()
+                title = soup.title.get_text(" ", strip=True) if soup.title else ""
 
-            # Special handling for note.com articles (critical improvement)
-            if response_host == "note.com" or response_host.endswith(".note.com"):
-                logger.info("Detected note.com URL, using specialized extraction")
-                note_content = self._extract_note_com_content_specialized(soup)
-                if note_content:
-                    logger.info(f"Note.com specialized extraction successful: {len(note_content)} characters")
-                    logger.debug(f"Note.com content preview: {note_content[:300]}...")
-                    return note_content
+                if site == "note":
+                    site_text = self._extract_note_com_content_specialized(soup)
+                elif site == "hatena":
+                    site_text = self._extract_hatenablog_content_specialized(soup)
                 else:
-                    logger.warning("Note.com specialized extraction failed, falling back to generic extraction")
+                    site_text = self._extract_site_content(soup, site)
 
-            # Special handling for Hatenablog articles (NEW - addresses missing Hatenablog support)
-            if any(domain in response.url for domain in ["hatenablog.com", "hatenablog.jp", "hatenadiary.jp"]):
-                logger.info("Detected Hatenablog URL, using specialized extraction")
-                hatenablog_content = self._extract_hatenablog_content_specialized(soup)
-                if hatenablog_content:
-                    logger.info(f"Hatenablog specialized extraction successful: {len(hatenablog_content)} characters")
-                    logger.debug(f"Hatenablog content preview: {hatenablog_content[:300]}...")
-                    return hatenablog_content
-                else:
-                    logger.warning("Hatenablog specialized extraction failed, falling back to generic extraction")
+                if site_text:
+                    logger.info(f"{site} extraction successful: {len(site_text)} characters")
+                    title = unicodedata.normalize("NFKC", title)
+                    # <title> carries the season/rank headline; skip it when the body already starts with it
+                    return f"{title}\n{site_text}" if title and title[:20] not in site_text[:1000] else site_text
+                logger.warning(f"{site} extraction failed, falling back to generic extraction")
 
             # Remove unwanted elements but be more selective for dynamic content
             for element in soup(
-                ["script", "style", "nav", "header", "footer", "aside", "noscript", "iframe", 
-                 "advertisement", "ads", "social-share", "cookie-banner"]
+                ["nav", "header", "footer", "aside", "advertisement", "ads", "social-share", "cookie-banner"]
             ):
                 element.decompose()
 
             # ENHANCED CONTENT EXTRACTION with more aggressive strategies
             main_content = self._extract_main_content_enhanced(soup)
-            
+
             if main_content:
-                # Enhanced text extraction with better Japanese handling
-                text = main_content.get_text(separator=" ", strip=True)
-                
+                text = self._html_to_text(main_content)
+
                 # Remove common boilerplate content
                 text = self._clean_note_com_boilerplate(text)
-                
+
                 # Normalize Unicode text (important for Japanese)
-                import unicodedata
                 text = unicodedata.normalize('NFKC', text)
                 
                 # Clean up excessive whitespace while preserving newline structure
@@ -331,7 +366,78 @@ class ArticleScraper:
             raise ValueError(f"Failed to parse article: {str(e)}")
 
         return None
-    
+
+    def _decode_html(self, response) -> str:
+        """Decode HTML bytes: HTTP charset, then <meta> charset, then strict utf-8, cp932, euc-jp, then a guess."""
+        raw = response.content or b""
+        declared = []
+        header_match = re.search(r"charset=[\"']?([\w-]+)", (response.headers or {}).get("Content-Type", ""), re.I)
+        if header_match:
+            declared.append(header_match.group(1))
+        meta_match = re.search(rb"<meta[^>]+charset=[\"']?([\w-]+)", raw[:4096], re.I)
+        if meta_match:
+            declared.append(meta_match.group(1).decode("ascii"))
+        # latin-1 decodes any bytes and is never right for these sites; Shift_JIS pages really use cp932 (①, ～ ...)
+        aliases = {"shift_jis": "cp932", "shift-jis": "cp932", "sjis": "cp932", "x-sjis": "cp932", "windows-31j": "cp932"}
+        declared = [aliases.get(e.lower(), e) for e in declared
+                    if e.lower() not in ("iso-8859-1", "latin-1", "latin1", "us-ascii", "ascii")]
+
+        for encoding in [*declared, "utf-8"]:
+            try:
+                return raw.decode(encoding)
+            except (LookupError, UnicodeDecodeError):
+                continue
+        # A declared charset with a few bad bytes beats guessing: cp932 happily "decodes" EUC-JP into mojibake.
+        for encoding in declared:
+            try:
+                return raw.decode(encoding, errors="replace")
+            except LookupError:
+                continue
+        for encoding in ("cp932", "euc-jp"):
+            try:
+                return raw.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode(getattr(response, "apparent_encoding", None) or "utf-8", errors="replace")
+
+    def _html_to_text(self, root) -> str:
+        """Render an element as text with one block per line; table rows become `cell | cell | cell`."""
+        root = copy.copy(root)  # callers keep their tree untouched
+        for string in root.find_all(string=True):
+            if type(string) is NavigableString and string.find_parent("pre") is None:
+                string.replace_with(re.sub(r"\s+", " ", string))
+        for br in root.find_all("br"):
+            br.replace_with("\n")
+        for row in reversed(root.find_all("tr")):  # innermost rows first so nested tables flatten into their cell
+            cells = [" ".join(cell.get_text().split()) for cell in row.find_all(["td", "th"], recursive=False)]
+            row.replace_with("\n" + " | ".join(c for c in cells if c) + "\n")
+        for element in root.find_all(_BLOCK_TAGS):
+            element.insert_before("\n")
+            element.insert_after("\n")
+        lines = (" ".join(line.split()) for line in root.get_text().splitlines())
+        return "\n".join(line for line in lines if line)
+
+    def _extract_site_content(self, soup, site: str) -> Optional[str]:
+        """Article text for a site in SITE_RULES: first content container with real text, chrome already stripped."""
+        rules = SITE_RULES[site]
+        container = next((el for selector in rules["content"] for el in soup.select(selector)
+                          if len(el.get_text(strip=True)) > 200), None)
+        if container is None:
+            return None
+        for selector in rules.get("spaced", ()):
+            for element in container.select(selector):
+                element.append(" ")
+        text = unicodedata.normalize("NFKC", self._html_to_text(container))
+
+        noise = [re.compile(p, re.I) for p in rules.get("noise", ())]
+        lines, previous = [], None
+        for line in text.splitlines():
+            if line == previous or (len(line) <= 40 and any(p.match(line) for p in noise)):
+                continue
+            lines.append(line)
+            previous = line
+        return "\n".join(lines) or None
+
     def _extract_main_content_enhanced(self, soup) -> Optional[any]:
         """Enhanced content extraction with multiple fallback strategies"""
         main_content = None
@@ -538,7 +644,7 @@ class ArticleScraper:
             ]
             
             is_ui = False
-            for pattern in ui_patterns:
+            for pattern in ui_patterns if len(line) <= 40 else ():  # long lines are article text
                 if re.match(pattern, line, re.IGNORECASE):
                     is_ui = True
                     break
@@ -613,7 +719,7 @@ class ArticleScraper:
                 
             # Check if line matches any removal pattern
             should_remove = False
-            for pattern in patterns_to_remove:
+            for pattern in patterns_to_remove if len(line) <= 40 else ():  # long lines are article text
                 if re.search(pattern, line, re.IGNORECASE):
                     should_remove = True
                     break
@@ -650,7 +756,7 @@ class ArticleScraper:
 
     def _scrape_note_com_api(self, url: str) -> Optional[str]:
         """Fetch note.com article content via their public JSON API, bypassing SPA rendering."""
-        match = re.search(r'note\.com/[^/]+/n/([a-zA-Z0-9]+)', url)
+        match = re.search(r'/n/([a-zA-Z0-9]+)', urlparse(url).path)
         if not match:
             logger.warning(f"Could not extract note key from URL: {url}")
             return None
@@ -665,7 +771,7 @@ class ArticleScraper:
         }
 
         try:
-            response = requests.get(api_url, headers=headers, timeout=20)
+            response = requests.get(api_url, headers=headers, timeout=20, hooks=SAFE_HOOKS)
             response.raise_for_status()
 
             api_data = response.json()
@@ -685,7 +791,7 @@ class ArticleScraper:
             for tag in soup(["script", "style"]):
                 tag.decompose()
 
-            text = soup.get_text(separator="\n", strip=True)
+            text = self._html_to_text(soup)
 
             # Prepend title for context
             title = note_data.get("name", "")
@@ -765,7 +871,7 @@ class ArticleScraper:
             
             if best_content:
                 # Extract and clean the content
-                text = best_content.get_text(separator=" ", strip=True)
+                text = self._html_to_text(best_content)
                 
                 # Advanced note.com text cleaning
                 text = self._clean_note_com_content_specialized(text)
@@ -784,7 +890,7 @@ class ArticleScraper:
                     if len(text) > 200:  # Longer content for broader search
                         content_score = self._calculate_content_score(text)
                         if content_score > 50:  # High threshold for VGC content
-                            cleaned_text = self._clean_note_com_content_specialized(text)
+                            cleaned_text = self._clean_note_com_content_specialized(self._html_to_text(element))
                             if self._validate_note_com_content(cleaned_text):
                                 return cleaned_text
                 except Exception:
@@ -834,8 +940,9 @@ class ArticleScraper:
                 
             # Skip lines matching removal patterns
             should_skip = False
-            for pattern in note_com_removal_patterns:
-                if re.search(pattern, line, re.IGNORECASE):
+            # Only short lines can be UI chrome; anchored so article lines that mention シェア/コメント/タグ survive.
+            for pattern in note_com_removal_patterns if len(line) <= 40 else ():
+                if re.match(pattern, line, re.IGNORECASE):
                     should_skip = True
                     break
             
@@ -854,7 +961,6 @@ class ArticleScraper:
         result = '\n'.join(cleaned_lines)
 
         # Final cleanup - preserve newlines for structure
-        import unicodedata
         result = unicodedata.normalize('NFKC', result)
         result = re.sub(r'[^\S\n]+', ' ', result)
         result = re.sub(r'\n{3,}', '\n\n', result)
@@ -922,7 +1028,7 @@ class ArticleScraper:
             
             if best_content and best_score > 20:  # FIXED: Reduced from 30 to 20 for better compatibility
                 # Extract and clean the content
-                text = best_content.get_text(separator="\n", strip=True)
+                text = self._html_to_text(best_content)
                 
                 # Specialized Hatenablog text cleaning
                 text = self._clean_hatenablog_content_specialized(text)
@@ -941,7 +1047,7 @@ class ArticleScraper:
                     if len(text) > 250:  # FIXED: Reduced from 300 to 250 for better compatibility
                         content_score = self._calculate_content_score(text)
                         if content_score > 40:  # FIXED: Reduced from 60 to 40 for broader compatibility
-                            cleaned_text = self._clean_hatenablog_content_specialized(text)
+                            cleaned_text = self._clean_hatenablog_content_specialized(self._html_to_text(element))
                             if self._validate_hatenablog_content(cleaned_text):
                                 logger.info(f"Hatenablog broad search successful with score {content_score}")
                                 return cleaned_text
@@ -1031,7 +1137,6 @@ class ArticleScraper:
         result = '\n'.join(cleaned_lines)
 
         # Final cleanup - preserve newlines for structure
-        import unicodedata
         result = unicodedata.normalize('NFKC', result)
         result = re.sub(r'[^\S\n]+', ' ', result)
         result = re.sub(r'\n{3,}', '\n\n', result)

@@ -1,7 +1,10 @@
 """
 Single source of truth for all VGC translation data.
 Merged from src/utils/config.py and src/core/pokemon_validator.py.
+Full official JP -> EN names (PokeAPI) and form names are in data/name_lookup.py; use its lookup()/to_english().
 """
+
+from data.name_lookup import POKEMON_FORM_OVERRIDES
 
 # --- Item translations (bidirectional) ---
 ITEM_TRANSLATIONS = {
@@ -19,7 +22,7 @@ ITEM_TRANSLATIONS = {
     "safety-goggles": "ぼうじんゴーグル",
     "booster-energy": "ブーストエナジー",
     "clear-amulet": "クリアチャーム",
-    "covert-cloak": "しんしょくオーブ",
+    "covert-cloak": "おんみつマント",
     "rocky-helmet": "ゴツゴツメット",
     "mental-herb": "メンタルハーブ",
     "wide-lens": "こうかくレンズ",
@@ -38,7 +41,7 @@ ITEM_TRANSLATIONS = {
     "ぼうじんゴーグル": "safety-goggles",
     "ブーストエナジー": "booster-energy",
     "クリアチャーム": "clear-amulet",
-    "しんしょくオーブ": "covert-cloak",
+    "おんみつマント": "covert-cloak",
     "ゴツゴツメット": "rocky-helmet",
     "メンタルハーブ": "mental-herb",
     "こうかくレンズ": "wide-lens",
@@ -126,16 +129,16 @@ POKEMON_NAME_TRANSLATIONS = {
     "一撃ウーラオス": "Urshifu-Single-Strike",
 
     # Genie forms
-    "ランドロス": "Landorus-Therian",
+    "ランドロス": "Landorus",
     "Landorus T": "Landorus-Therian",
     "Landorus-T": "Landorus-Therian",
     "Landorus Therian": "Landorus-Therian",
     "Lando-T": "Landorus-Therian",
-    "ボルトロス": "Thundurus-Therian",
+    "ボルトロス": "Thundurus",
     "Thundurus T": "Thundurus-Therian",
     "Thundurus-T": "Thundurus-Therian",
     "Thundurus Therian": "Thundurus-Therian",
-    "トルネロス": "Tornadus-Incarnate",
+    "トルネロス": "Tornadus",
     "Tornadus T": "Tornadus-Therian",
     "Tornadus-T": "Tornadus-Therian",
     "Tornadus Therian": "Tornadus-Therian",
@@ -170,8 +173,9 @@ POKEMON_NAME_TRANSLATIONS = {
     "イエッサン": "Indeedee",
     "イエッサン♀": "Indeedee-Female",
     "イエッサン♂": "Indeedee-Male",
-    "Indeedee-F": "Indeedee-Female",
-    "Indeedee-M": "Indeedee-Male",
+    "Indeedee-Female": "Indeedee-F",
+    "Indeedee-Male": "Indeedee",
+    "Indeedee-M": "Indeedee",
     "オーロンゲ": "Grimmsnarl",
     "ドラパルト": "Dragapult",
     "ミミッキュ": "Mimikyu",
@@ -267,7 +271,7 @@ POKEMON_NAME_TRANSLATIONS = {
     "Sandy-Shocks": "Sandy Shocks",
     "アラブルタケ": "Brute Bonnet",
     "Brute-Bonnet": "Brute Bonnet",
-    "サケブシッポ": "Roaring Moon",
+    "サケブシッポ": "Scream Tail",
     "Roaring-Moon": "Roaring Moon",
     "トドロクツキ": "Roaring Moon",
     "ウガツホムラ": "Gouging Fire",
@@ -275,8 +279,8 @@ POKEMON_NAME_TRANSLATIONS = {
     "テツノカイナ": "Iron Hands",
     "テツノワダチ": "Iron Treads",
     "テツノイバラ": "Iron Thorns",
-    "テツノコウベ": "Iron Crown",
-    "テツノイサハ": "Iron Boulder",
+    "テツノコウベ": "Iron Jugulis",
+    "テツノイサハ": "Iron Leaves",
     "Ugatsuhomura": "Gouging Fire",
     "Ugatsu Homura": "Gouging Fire",
     "ugatsu homura": "Gouging Fire",
@@ -328,9 +332,9 @@ POKEMON_NAME_TRANSLATIONS = {
     "Rotom-C": "Rotom-Mow",
 
     # Abbreviations and nicknames
-    "Lando": "Landorus-Therian",
-    "Thundy": "Thundurus-Therian",
-    "Torn": "Tornadus-Therian",
+    "Lando": "Landorus",
+    "Thundy": "Thundurus",
+    "Torn": "Tornadus",
     "Incin": "Incineroar",
     "Amoon": "Amoonguss",
     "Whimsi": "Whimsicott",
@@ -348,6 +352,9 @@ POKEMON_NAME_TRANSLATIONS = {
     "プリズム": "Prism",
 }
 
+# Japanese form names and shorthand live in data/name_lookup.py (Showdown names); keep this table in step with it.
+POKEMON_NAME_TRANSLATIONS.update(POKEMON_FORM_OVERRIDES)
+
 # --- Form corrections (Japanese parenthetical variants) ---
 FORM_CORRECTIONS = {
     "オーガポン (いどのめん)": "Ogerpon-Wellspring",
@@ -355,11 +362,11 @@ FORM_CORRECTIONS = {
     "オーガポン (いしずえのめん)": "Ogerpon-Cornerstone",
     "オーガポン (みどりのめん)": "Ogerpon",
     "トルネロス (れいじゅうフォルム)": "Tornadus-Therian",
-    "トルネロス (けしんフォルム)": "Tornadus-Incarnate",
+    "トルネロス (けしんフォルム)": "Tornadus",
     "ランドロス (れいじゅうフォルム)": "Landorus-Therian",
-    "ランドロス (けしんフォルム)": "Landorus-Incarnate",
+    "ランドロス (けしんフォルム)": "Landorus",
     "ボルトロス (れいじゅうフォルム)": "Thundurus-Therian",
-    "ボルトロス (けしんフォルム)": "Thundurus-Incarnate",
+    "ボルトロス (けしんフォルム)": "Thundurus",
     # Known Gemini hallucinations for katakana names (see prompts.py)
     "Iron Shaman": "Iron Valiant",
     "Bishop": "Blaziken",
@@ -601,7 +608,7 @@ ABILITY_TRANSLATIONS = {
     "ばけのかわ": "Disguise",
     "ビーストブースト": "Beast Boost",
     "クリアボディ": "Clear Body",
-    "しろのいななき": "White Smoke",
+    "しろのいななき": "Chilling Neigh",
     "マジックガード": "Magic Guard",
     "さいせいりょく": "Regenerator",
     "しぜんかいふく": "Natural Cure",
@@ -619,11 +626,10 @@ ABILITY_TRANSLATIONS = {
     "こだいかっせい": "Protosynthesis",
     "クォークチャージ": "Quark Drive",
     "でんきにかえる": "Electromorphosis",
-    "じんばいったい": "Unity",
+    "じんばいったい": "As One",
     "ふかしのこぶし": "Unseen Fist",
     "りゅうのあぎと": "Dragon's Maw",
     "トランジスタ": "Transistor",
-    "りゅうのいかり": "Dragon's Wrath",
     # Additional common Reg H/I abilities
     "まけんき": "Defiant",
     "グラスメイカー": "Grassy Surge",
@@ -637,9 +643,9 @@ ABILITY_TRANSLATIONS = {
     "するどいめ": "Keen Eye",
     "ぼうおん": "Soundproof",
     "ふくつのたて": "Dauntless Shield",
-    "ふくつのこころ": "Inner Focus",
+    "ふくつのこころ": "Steadfast",
     "テラスシェル": "Tera Shell",
-    "ばんけん": "Stakeout",
+    "ばんけん": "Guard Dog",
     "せいしんりょく": "Inner Focus",
 }
 
@@ -694,17 +700,17 @@ MOVE_NAME_TRANSLATIONS = {
     "ブリザードランス": "Glacial Lance",
     "アストラルビット": "Astral Barrage",
     "ワイルドボルト": "Wild Charge",
-    "クロスサンダー": "Cross Thunder",
-    "らいげき": "Thunder Strike",
-    "しんぴのつるぎ": "Sacred Sword",
-    "あんこくきょうだ": "Darkest Lariat",
+    "クロスサンダー": "Fusion Bolt",
+    "らいげき": "Bolt Strike",
+    "しんぴのつるぎ": "Secret Sword",
+    "あんこくきょうだ": "Wicked Blow",
     "DDラリアット": "Darkest Lariat",
     "フレアドライブ": "Flare Blitz",
     "インファイト": "Close Combat",
     "きしかいせい": "Reversal",
     "じだんだ": "Stomping Tantrum",
     "ヘビーボンバー": "Heavy Slam",
-    "アイアンローラー": "Iron Roller",
+    "アイアンローラー": "Steel Roller",
     "サイコフィールド": "Psychic Terrain",
     "エレキフィールド": "Electric Terrain",
     "グラスフィールド": "Grassy Terrain",
@@ -720,10 +726,10 @@ MOVE_NAME_TRANSLATIONS = {
     "カタストロフィ": "Ruination",
     "ワイドブレイカー": "Breaking Swipe",
     # Additional common Reg H/I moves
-    "みきり": "Quick Guard",
+    "みきり": "Detect",
     "ファストガード": "Quick Guard",
     "ワイドガード": "Wide Guard",
-    "みやぶる": "Detect",
+    "みやぶる": "Foresight",
     "ふいうち": "Sucker Punch",
     "つるぎのまい": "Swords Dance",
     "ウッドハンマー": "Wood Hammer",
@@ -731,7 +737,7 @@ MOVE_NAME_TRANSLATIONS = {
     "はどうだん": "Aura Sphere",
     "コーチング": "Coaching",
     "ハイパーボイス": "Hyper Voice",
-    "うたかたのアリア": "Hyper Voice",
+    "うたかたのアリア": "Sparkling Aria",
     "くろいきり": "Haze",
     "エレキネット": "Electroweb",
     "このゆびとまれ": "Follow Me",

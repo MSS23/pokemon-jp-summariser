@@ -48,12 +48,13 @@ This is completely normal with API usage - just take a quick break and try again
         return {
             "icon": "📊",
             "title": "API Limit Reached",
-            "message": """**You've hit your daily API limit!** The Google Gemini free tier allows 250 requests per day for VGC analysis.
+            "message": """**You've hit your daily API limit!** The Google Gemini free tier has a daily request limit, and it differs per model and changes over time.
 
 **What this means:**
-- You've successfully analyzed many Pokemon articles today
-- Your daily quota is now used up (this is normal with heavy usage)
+- Your daily quota for this model is used up (each analysis uses at least one request)
 - The limit automatically resets at midnight Pacific Time
+- Current limits: https://ai.google.dev/gemini-api/docs/rate-limits
+- Your own usage: the usage page in Google AI Studio (https://aistudio.google.com)
 
 **What you can do right now:**
 - **Wait until tomorrow** - your quota resets automatically
@@ -66,10 +67,28 @@ This is completely normal with API usage - just take a quick break and try again
 
 Don't worry - this just means you've been actively using the analysis tool!""",
             "tips": [
-                "Free tier = 250 requests daily (plenty for most users)",
+                "Free-tier limits differ per model: see https://ai.google.dev/gemini-api/docs/rate-limits",
                 "Quota resets automatically at midnight Pacific",
-                "Paid plans offer 50,000+ daily requests",
+                "Paid tiers have much higher limits",
                 "Your current session data is safely preserved"
+            ]
+        }
+
+    elif error.error_type == "overloaded":
+        return {
+            "icon": "🔥",
+            "title": "Gemini Is Overloaded",
+            "message": """Gemini is overloaded right now (this is Google's side, not the article). Wait a minute and try again.
+
+**What happened?** Google's Gemini servers answered "high demand / unavailable". The app already retried a couple of times.
+
+**What you can do:**
+- **Wait a minute** and press Analyze again
+- **Try again later** if it keeps happening - busy periods usually pass quickly""",
+            "tips": [
+                "Overload errors come from Google's servers, not from your key or the article",
+                "Failed overloaded requests are not retried endlessly, to protect your daily quota",
+                "Busy periods usually pass within a few minutes",
             ]
         }
 

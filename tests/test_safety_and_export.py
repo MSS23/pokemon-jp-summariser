@@ -30,6 +30,50 @@ def test_ssrf_guard_allows_public_ip():
     assert_public_url("https://8.8.8.8/")  # IP literal: no DNS needed
 
 
+def _resolve_to(monkeypatch, *ips):
+    """Fake DNS: every hostname resolves to ips (no network)."""
+    import utils.utils as utils_mod
+    monkeypatch.setattr(utils_mod.socket, "getaddrinfo",
+                        lambda host, port: [(0, 0, 0, "", (ip, 0)) for ip in ips])
+
+
+@pytest.mark.parametrize("ip", ["198.18.0.5", "198.19.255.1", "93.184.216.34", "2606:4700::1111"])
+def test_ssrf_guard_allows_public_and_fake_ip_dns(monkeypatch, ip):
+    _resolve_to(monkeypatch, ip)
+    assert_public_url("https://note.com/user/n/abc")
+
+
+@pytest.mark.parametrize("ip", [
+    "127.0.0.1", "10.0.0.1", "172.16.5.5", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+    "224.0.0.1", "240.0.0.1", "::1", "fe80::1", "fe80::1%eth0", "fc00::1", "ff02::1",
+    "::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1", "::127.0.0.1",
+])
+def test_ssrf_guard_rejects_blocked_resolutions(monkeypatch, ip):
+    _resolve_to(monkeypatch, ip)
+    with pytest.raises(ValueError):
+        assert_public_url("https://example.com/")
+
+
+def test_ssrf_guard_rejects_mixed_public_and_private(monkeypatch):
+    _resolve_to(monkeypatch, "93.184.216.34", "10.0.0.1")
+    with pytest.raises(ValueError):
+        assert_public_url("https://example.com/")
+
+
+@pytest.mark.parametrize("url", ["http://8.8.8.8@127.0.0.1/", "http://user:pw@example.com/",
+                                 "http://127.0.0.1\\@8.8.8.8/", "javascript:alert(1)", "gopher://example.com/"])
+def test_ssrf_guard_rejects_credentials_and_other_schemes(monkeypatch, url):
+    _resolve_to(monkeypatch, "93.184.216.34")
+    with pytest.raises(ValueError):
+        assert_public_url(url)
+
+
+def test_redirect_hook_allows_fake_ip_target(monkeypatch):
+    _resolve_to(monkeypatch, "198.18.0.9")
+    block_private_redirects(SimpleNamespace(is_redirect=True, url="https://note.com/a",
+                                            headers={"location": "/b"}))
+
+
 def test_redirect_hook_blocks_private_target():
     redirect = SimpleNamespace(is_redirect=True, url="https://note.com/a",
                                headers={"location": "http://169.254.169.254/"})

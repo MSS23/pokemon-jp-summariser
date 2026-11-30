@@ -1018,19 +1018,45 @@ def validate_url(url: str) -> bool:
         return False
 
 
+# RFC 2544 benchmarking range. Clash / sing-box / some VPN apps answer DNS with "fake-IP" addresses from
+# it and route the connection to the real site, so rejecting it (is_global is False) blocks every URL.
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _is_blocked_ip(raw: str) -> bool:
+    """True for addresses an SSRF guard must refuse: anything not globally routable, plus multicast."""
+    ip = ipaddress.ip_address(raw.split("%")[0])  # drop IPv6 zone id ("fe80::1%eth0")
+    if ip.version == 6:
+        # IPv4-mapped ::ffff:a.b.c.d (RFC 4291 2.5.5.2) and deprecated IPv4-compatible ::a.b.c.d (2.5.5.1)
+        # reach the embedded IPv4 host, so judge that address instead.
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif int(ip) < 2 ** 32:
+            ip = ipaddress.IPv4Address(int(ip))
+    if ip in _FAKE_IP_NET:
+        return False
+    # is_global is False for loopback 127/8, RFC 1918, link-local 169.254/16 (cloud metadata), CGNAT 100.64/10
+    # (RFC 6598), 0/8, reserved 240/4, ::1, ULA fc00::/7 (RFC 4193), fe80::/10 (IANA special-purpose registries).
+    # It is True for multicast (224/4, ff00::/8), so check that separately.
+    return not ip.is_global or ip.is_multicast
+
+
 def assert_public_url(url: str) -> None:
     """SSRF guard: raise ValueError unless url is http(s) and its host resolves only to public IPs."""
     # ponytail: resolve-then-fetch has a DNS-rebinding window; pin the resolved IP if this ever serves untrusted multi-tenant traffic
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only http(s) URLs are supported")
+    # "http://8.8.8.8@127.0.0.1/" or "http://127.0.0.1\@8.8.8.8/": parsers disagree on the host, so refuse userinfo
+    if "@" in parsed.netloc or "\\" in parsed.netloc:
+        raise ValueError("URLs with embedded credentials are not allowed")
     try:
         infos = socket.getaddrinfo(parsed.hostname, parsed.port or None)
     except (socket.gaierror, UnicodeError):
         raise ValueError(f"Could not resolve host: {parsed.hostname}")
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-            raise ValueError("URLs pointing to private or internal addresses are not allowed")
+    # Reject if ANY resolved address is blocked: the HTTP client may connect to any of them
+    if any(_is_blocked_ip(info[4][0]) for info in infos):
+        raise ValueError("URLs pointing to private or internal addresses are not allowed")
 
 
 def block_private_redirects(response, *args, **kwargs):

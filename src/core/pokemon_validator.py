@@ -6,6 +6,7 @@ import re
 from typing import Dict, Any, List
 from core.schema import SPREAD_LIMITS
 
+from data import name_lookup
 from data.translations import (
     POKEMON_NAME_TRANSLATIONS,
     EV_STAT_TRANSLATIONS,
@@ -50,9 +51,13 @@ class PokemonValidator:
             return result
         
         for pokemon in result["pokemon_team"]:
+            if isinstance(pokemon, dict):
+                self._translate_leftover_japanese(pokemon)
             if isinstance(pokemon, dict) and "name" in pokemon:
                 original_name = pokemon["name"]
                 corrected_name = self._correct_pokemon_name(original_name)
+                if corrected_name.startswith("Mega ") and original_name != corrected_name:
+                    corrected_name = self._mega_to_base(pokemon, corrected_name)
                 
                 if corrected_name != original_name:
                     pokemon["name"] = corrected_name
@@ -64,6 +69,27 @@ class PokemonValidator:
         
         return result
     
+    @staticmethod
+    def _translate_leftover_japanese(pokemon: Dict[str, Any]) -> None:
+        """Map Japanese item / ability / nature / Tera type / move names the model left untranslated."""
+        for field, kind in (("held_item", "item"), ("ability", "ability"), ("nature", "nature"), ("tera_type", "type")):
+            if isinstance(pokemon.get(field), str):
+                pokemon[field] = name_lookup.to_english(pokemon[field], kind)
+        if isinstance(pokemon.get("moves"), list):
+            pokemon["moves"] = [name_lookup.to_english(m, "move") for m in pokemon["moves"]]
+
+    @staticmethod
+    def _mega_to_base(pokemon: Dict[str, Any], mega: str) -> str:
+        """Pastes encode a Mega as base species @ Mega Stone (see prompts.py), so 'Mega X' -> 'X' plus its stone."""
+        from core.prompts import MEGA_STONES
+
+        for mega_name, base, stone, _reg in MEGA_STONES:
+            if mega_name == mega:
+                if str(pokemon.get("held_item") or "Not specified") in ("", "Not specified", "None"):
+                    pokemon["held_item"] = stone
+                return base
+        return mega
+
     def translate_strategic_reasoning_stats(self, result: Dict[str, Any]) -> Dict[str, Any]:
         """
         ULTRA-CRITICAL: Translate Japanese stat abbreviations in strategic reasoning to English
@@ -453,6 +479,11 @@ class PokemonValidator:
         # Check direct translations
         if name in self.pokemon_name_translations:
             return self.pokemon_name_translations[name]
+
+        # Any other Japanese name: official English from PokeAPI data plus forms (data/name_lookup.py)
+        english = name_lookup.to_english(name, "pokemon")
+        if english != name:
+            return english
         
         # Handle partial matches and common errors
         name_lower = name.lower()
@@ -483,24 +514,11 @@ class PokemonValidator:
             else:
                 return 'Ogerpon'  # Base form
         
-        # Fix Forces of Nature forms
-        if 'tornadus' in name_lower or 'トルネロス' in name:
-            if 'therian' in name_lower or 'れいじゅうフォルム' in name:
-                return 'Tornadus-Therian'
-            else:
-                return 'Tornadus-Incarnate'  # Default
-        
-        if 'landorus' in name_lower or 'ランドロス' in name:
-            if 'incarnate' in name_lower or 'けしんフォルム' in name:
-                return 'Landorus-Incarnate'
-            else:
-                return 'Landorus-Therian'  # Default for VGC
-        
-        if 'thundurus' in name_lower or 'ボルトロス' in name:
-            if 'incarnate' in name_lower or 'けしんフォルム' in name:
-                return 'Thundurus-Incarnate'
-            else:
-                return 'Thundurus-Therian'  # Default for VGC
+        # Forces of Nature: Therian only when the name says so; otherwise Showdown's base (Incarnate) forme.
+        for species, jp in (("Tornadus", "トルネロス"), ("Landorus", "ランドロス"), ("Thundurus", "ボルトロス")):
+            if species.lower() in name_lower or jp in name:
+                therian = 'therian' in name_lower or 'れいじゅう' in name or '霊獣' in name
+                return f"{species}-Therian" if therian else species
         
         # Enhanced Ursaluna form disambiguation
         if 'ursaluna' in name_lower or 'ガチグマ' in name:

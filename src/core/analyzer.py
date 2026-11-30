@@ -3,9 +3,13 @@ Core VGC analysis engine using Google Gemini AI.
 """
 
 import re
+import random
+import time
 import logging
 from typing import Dict, Optional, Any, List
+from urllib.parse import urlparse
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 import streamlit as st
 
@@ -27,8 +31,36 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+# Accuracy helpers built in parallel; analysis must still work if they are missing or broken
+try:
+    from data.name_lookup import build_name_glossary
+except Exception as _e:  # ImportError, or a bad data file raising at import
+    logger.warning(f"Name glossary unavailable: {_e}")
+
+    def build_name_glossary(text: str) -> str:
+        return ""
+try:
+    from core.spread_parser import cross_check_spreads
+except Exception as _e:
+    logger.warning(f"Spread cross-check unavailable: {_e}")
+
+    def cross_check_spreads(result: Dict[str, Any], content: str) -> Dict[str, Any]:
+        return result
+
+
 # Upper bound on vision calls per analysis (each image is one Gemini request)
 MAX_IMAGE_CALLS = 3
+
+# Overload (503/500/504) retries: waits before attempt 2 and 3. Quota/auth/schema errors are never retried
+# (free tier is ~20 requests/day). Waits honour a server retry-after, capped per wait and in total.
+OVERLOAD_BACKOFF = (2, 6)
+MAX_RETRY_WAIT = 20
+RETRY_BUDGET = 26
+_sleep = time.sleep  # tests patch this
+
+
+class GeminiError(ValueError):
+    """Gemini itself failed or sent an unusable reply (not a scrape problem)."""
 
 # Re-export for backward compatibility (app.py imports these from here)
 __all__ = ["GeminiVGCAnalyzer", "APILimitError", "get_user_friendly_api_error_message"]
@@ -154,6 +186,13 @@ class GeminiVGCAnalyzer:
             if any(score > 0.3 for score in detected_formats.values()):
                 format_hints = self._create_format_hints(detected_formats)
                 prompt = f"{prompt}\n\n{format_hints}"
+            try:
+                glossary = build_name_glossary(processed_content)
+            except Exception as e:
+                logger.warning(f"Name glossary failed, continuing without it: {e}")
+                glossary = ""
+            if glossary:
+                prompt = f"{prompt}\n\n{glossary}"
             full_prompt = f"{prompt}\n\n{wrap_article(processed_content)}"
 
             result = self._generate_standard(full_prompt, content)
@@ -173,8 +212,8 @@ class GeminiVGCAnalyzer:
             raise
         except Exception as e:
             # Enhanced error context
-            error_context = self._generate_error_context(content, url, str(e))
-            raise ValueError(f"Analysis failed: {str(e)}. {error_context}")
+            error_context = self._generate_error_context(content, url, e)
+            raise ValueError(f"Analysis failed: {str(e)}. {error_context}".strip()) from e
 
     def analyze_article_with_images(self, content: str, url: str = None) -> Dict[str, Any]:
         """
@@ -282,8 +321,9 @@ class GeminiVGCAnalyzer:
                                 extracted_data["ev_spreads"].extend(ev_spreads)
                                 
                 except Exception as img_error:
-                    # Skip this image but continue with others
-                    continue
+                    # Overload/quota hit every later image too: stop spending calls, keep the text result
+                    logger.warning(f"Image analysis stopped after a Gemini error: {img_error}")
+                    break
             
             if analyzed_images:
                 extracted_data["analyzed_images"] = analyzed_images
@@ -657,106 +697,173 @@ class GeminiVGCAnalyzer:
         return truncated, len(result) - len(truncated)
     
     def _generate_standard(self, prompt: str, content: str) -> Dict[str, Any]:
-        """Standard generation approach"""
+        """One Gemini call (plus up to 2 retries on overload), parsed into the result dict."""
         logger.info("Making standard API call to Gemini")
         logger.debug(f"Prompt length: {len(prompt)} chars")
-        
-        try:
-            response = self.client.models.generate_content(
-                model=self.model_name, contents=prompt, config=self.generation_config
-            )
+        slept = 0.0
+        for delay in (*OVERLOAD_BACKOFF, None):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model_name, contents=prompt, config=self.generation_config
+                )
+            except Exception as e:
+                err = self._classify_api_error(e)
+                if getattr(err, "error_type", None) == "overloaded" and delay is not None:
+                    wait = min(max(delay + random.uniform(0, 0.5), err.retry_after or 0),
+                               MAX_RETRY_WAIT, RETRY_BUDGET - slept)
+                    if wait > 0:
+                        logger.warning(f"Gemini overloaded, retrying in {wait:.1f}s")
+                        _sleep(wait)
+                        slept += wait
+                        continue
+                raise err from e
             logger.info("Gemini API call successful")
-            
-            if not response or not hasattr(response, 'text'):
-                logger.error("Invalid response object from Gemini API")
-                raise ValueError("Invalid response from Gemini API")
-                
-            if not response.text:
-                logger.error("Empty response text from Gemini API")
-                raise ValueError("Empty response from Gemini API")
+            return self._parse_response(response)
 
-            logger.info(f"Received response: {len(response.text)} chars")
-            # response_schema makes the SDK parse the JSON; None means it was cut off or malformed
-            if not isinstance(response.parsed, TeamAnalysis):
-                raise ValueError("Gemini returned an incomplete response. Try a shorter article.")
-            return to_result_dict(response.parsed)
-            
-        except Exception as e:
-            # Enhanced error detection for different API failure types
-            error_msg = str(e).lower()
-            original_error = str(e)
-            
-            # Detect API authentication errors
-            if ('api key' in error_msg or 'authentication' in error_msg or 
-                'unauthorized' in error_msg or 'invalid_api_key' in error_msg):
-                logger.error(f"API authentication error: {original_error}")
-                raise APILimitError(
-                    "API authentication failed. Please check your Google API key.",
-                    error_type="authentication"
-                )
-            
-            # Detect rate limiting errors (requests per minute/second)
-            elif (('429' in error_msg or 'rate' in error_msg or 'requests per minute' in error_msg or
-                   'rate_limit_exceeded' in error_msg or 'too many requests' in error_msg) and
-                  'quota' not in error_msg):
-                logger.error(f"API rate limit error: {original_error}")
-                # Try to extract retry-after time if available
-                retry_after = 60  # Default to 1 minute
-                import re
-                retry_match = re.search(r'retry.after[:\s]+(\d+)', error_msg)
-                if retry_match:
-                    retry_after = int(retry_match.group(1))
-                    
-                raise APILimitError(
-                    "API rate limit exceeded. Too many requests in a short time.",
-                    error_type="rate_limit",
-                    retry_after=retry_after
-                )
-            
-            # Detect quota exceeded errors (daily/monthly limits) - Enhanced patterns for Google API
-            elif ('quota' in error_msg or 'resource has been exhausted' in error_msg or
-                  'quota exceeded for quota metric' in error_msg or 'resource_exhausted' in error_msg or
-                  'exceeded your current quota' in error_msg or 'billing details' in error_msg or
-                  'quota_metric' in error_msg or 'violations' in error_msg or 
-                  ('429' in error_msg and ('quota' in error_msg or 'exceeded' in error_msg))):
-                logger.error(f"API quota exceeded: {original_error}")
-                
-                # Try to extract retry delay from Google API error response
-                retry_after = None
-                import re
-                retry_match = re.search(r'retry_delay.*?seconds[:\s]+(\d+)', original_error)
-                if retry_match:
-                    retry_after = int(retry_match.group(1))
-                
-                raise APILimitError(
-                    "API quota exceeded. You've reached your daily or monthly limit.",
-                    error_type="quota_exceeded",
-                    retry_after=retry_after
-                )
-            
-            # Detect model not found errors
-            elif ('not found' in error_msg and 'model' in error_msg) or 'models/' in error_msg and '404' in error_msg:
-                logger.error(f"Model not found: {original_error}")
-                raise APILimitError(
-                    f"Model '{self.model_name}' is not available for your API key. "
-                    f"Your account may not have access to this model yet. "
-                    f"Try checking available models at https://aistudio.google.com.",
-                    error_type="model_not_found"
-                )
+    @staticmethod
+    def _parse_response(response) -> Dict[str, Any]:
+        """Turn a Gemini reply into the result dict, or raise GeminiError saying why it is unusable."""
+        if response is None:
+            raise GeminiError("Invalid response from Gemini API")
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, TeamAnalysis):
+            return to_result_dict(parsed)
 
-            # Detect service disabled errors
-            elif ('service_disabled' in error_msg or 'has not been used' in error_msg or
-                  'api has not been used' in error_msg or 'enable the api' in error_msg):
-                logger.error(f"API service disabled: {original_error}")
-                raise APILimitError(
-                    "Gemini API service is disabled or not enabled for this project. Please enable the Generative Language API in Google Cloud Console.",
-                    error_type="service_disabled"
-                )
+        block = getattr(getattr(response, "prompt_feedback", None), "block_reason", None)
+        if block:
+            raise GeminiError(f"Gemini refused the request ({getattr(block, 'name', block)}). "
+                              "Try again, or paste only the team section of the article.")
+        candidates = getattr(response, "candidates", None) or []
+        finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+        finish = str(getattr(finish, "name", finish or ""))
+        if finish == "MAX_TOKENS":
+            raise GeminiError("Gemini's answer was cut off at the output limit. Try a shorter article.")
+        if finish in ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"):
+            raise GeminiError(f"Gemini stopped its answer ({finish}). Try again, or paste only the team section.")
+        try:
+            text = response.text
+        except ValueError:  # older SDKs raise when there are no candidates
+            text = None
+        if not text:
+            raise GeminiError("Gemini returned an empty response. Try again in a moment.")
+        # response_schema makes the SDK parse the JSON; None means it was cut off or malformed
+        raise GeminiError("Gemini returned an incomplete response. Try a shorter article.")
 
-            # Generic API errors
-            else:
-                logger.error(f"General API error: {original_error}")
-                raise ValueError(f"API call failed: {original_error}")
+    @staticmethod
+    def _retry_after(e: Exception) -> Optional[int]:
+        """Seconds from a Retry-After header or a RetryInfo retryDelay in the error body, if any."""
+        headers = getattr(getattr(e, "response", None), "headers", None) or {}
+        try:
+            header = headers.get("retry-after") or ""
+        except Exception:
+            header = ""
+        match = re.search(r"^(\d+)$", str(header).strip()) or re.search(
+            r"retry[-_ ]?(?:after|delay)\W+(\d+)", str(e), re.IGNORECASE)
+        return int(match.group(1)) if match else None
+
+    def _overloaded_error(self, e: Exception) -> APILimitError:
+        logger.error(f"Gemini overloaded: {e}")
+        return APILimitError(
+            "Gemini is overloaded right now (this is Google's side, not the article). "
+            "Wait a minute and try again.",
+            error_type="overloaded",
+            retry_after=self._retry_after(e),
+        )
+
+    def _classify_api_error(self, e: Exception) -> Exception:
+        """Map a google-genai / transport exception to APILimitError (by type) or GeminiError."""
+        error_msg = str(e).lower()
+        original_error = str(e)
+
+        # The SDK's HTTP code/status is authoritative: 500/503/504 are overload, never quota or auth
+        if isinstance(e, genai_errors.APIError) and (
+                e.code in (500, 503, 504) or str(e.status or "").upper() in ("UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED")):
+            return self._overloaded_error(e)
+
+        # Detect API authentication errors
+        if ('api key' in error_msg or 'authentication' in error_msg or 
+            'unauthorized' in error_msg or 'invalid_api_key' in error_msg):
+            logger.error(f"API authentication error: {original_error}")
+            return APILimitError(
+                "API authentication failed. Please check your Google API key.",
+                error_type="authentication"
+            )
+        
+        # Detect rate limiting errors (requests per minute/second)
+        # 'rate limit', not 'rate': bare 'rate' matches 'generateContent' in model-not-found errors
+        elif (('429' in error_msg or 'rate limit' in error_msg or 'requests per minute' in error_msg or
+               'rate_limit_exceeded' in error_msg or 'too many requests' in error_msg) and
+              'quota' not in error_msg):
+            logger.error(f"API rate limit error: {original_error}")
+            # Try to extract retry-after time if available
+            retry_after = 60  # Default to 1 minute
+            retry_match = re.search(r'retry.after[:\s]+(\d+)', error_msg)
+            if retry_match:
+                retry_after = int(retry_match.group(1))
+                
+            return APILimitError(
+                "API rate limit exceeded. Too many requests in a short time.",
+                error_type="rate_limit",
+                retry_after=retry_after
+            )
+        
+        # Detect quota exceeded errors (daily/monthly limits) - Enhanced patterns for Google API
+        elif ('quota' in error_msg or 'resource has been exhausted' in error_msg or
+              'quota exceeded for quota metric' in error_msg or 'resource_exhausted' in error_msg or
+              'exceeded your current quota' in error_msg or 'billing details' in error_msg or
+              'quota_metric' in error_msg or 'violations' in error_msg or 
+              ('429' in error_msg and ('quota' in error_msg or 'exceeded' in error_msg))):
+            logger.error(f"API quota exceeded: {original_error}")
+            
+            # Try to extract retry delay from Google API error response
+            retry_after = None
+            retry_match = re.search(r'retry_delay.*?seconds[:\s]+(\d+)', original_error)
+            if retry_match:
+                retry_after = int(retry_match.group(1))
+            
+            return APILimitError(
+                "API quota exceeded. You've reached your daily or monthly limit.",
+                error_type="quota_exceeded",
+                retry_after=retry_after
+            )
+        
+        # Detect model not found errors
+        elif ('not found' in error_msg and 'model' in error_msg) or 'models/' in error_msg and '404' in error_msg:
+            logger.error(f"Model not found: {original_error}")
+            return APILimitError(
+                f"Model '{self.model_name}' is not available for your API key. "
+                f"Your account may not have access to this model yet. "
+                f"Try checking available models at https://aistudio.google.com.",
+                error_type="model_not_found"
+            )
+
+        # Detect service disabled errors
+        elif ('service_disabled' in error_msg or 'has not been used' in error_msg or
+              'api has not been used' in error_msg or 'enable the api' in error_msg):
+            logger.error(f"API service disabled: {original_error}")
+            return APILimitError(
+                "Gemini API service is disabled or not enabled for this project. Please enable the Generative Language API in Google Cloud Console.",
+                error_type="service_disabled"
+            )
+
+        elif 'permission' in error_msg:
+            logger.error(f"API permission error: {original_error}")
+            return APILimitError(
+                "API authentication failed. Please check your Google API key.",
+                error_type="authentication"
+            )
+
+        # String fallback for non-SDK errors, checked only after every no-retry case above.
+        # Bounded tokens: whole-word status codes, upper-case gRPC status names, or overload wording.
+        elif (re.search(r"\b50[034]\b", original_error)
+              or re.search(r"\b(?:UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED)\b", original_error)
+              or re.search(r"\b(?:overloaded|high demand)\b", error_msg)):
+            return self._overloaded_error(e)
+
+        # Generic API errors
+        else:
+            logger.error(f"General API error: {original_error}")
+            return GeminiError(f"Gemini API call failed: {original_error}")
     
     def _validate_and_enhance_result(self, result: Dict[str, Any], content: str, url: str = None) -> Dict[str, Any]:
         """Enhanced validation with confidence scoring and improvements"""
@@ -770,7 +877,15 @@ class GeminiVGCAnalyzer:
         
         # ULTRA-CRITICAL: Translate Japanese stat abbreviations in strategic reasoning
         result = self.pokemon_validator.translate_strategic_reasoning_stats(result)
-        
+
+        # Correct/annotate spreads from deterministic parsing of the article text
+        try:
+            checked = cross_check_spreads(result, content)
+            if isinstance(checked, dict):
+                result = checked
+        except Exception as e:
+            logger.warning(f"Spread cross-check failed, keeping model spreads: {e}")
+
         # Add confidence scoring
         confidence_score = self._calculate_analysis_confidence(result, content)
         result["analysis_confidence"] = confidence_score
@@ -843,17 +958,20 @@ class GeminiVGCAnalyzer:
         
         return guidance
     
-    def _generate_error_context(self, content: str, url: str, error: str) -> str:
-        """Generate helpful context for errors"""
+    def _generate_error_context(self, content: str, url: str, error: Exception) -> str:
+        """Hints for scrape/extraction failures; none when Gemini itself failed (the site isn't to blame)."""
+        if isinstance(error, (APILimitError, GeminiError, genai_errors.APIError)):
+            return ""
         context_parts = []
-        
-        if url and "note.com" in url:
+
+        host = (urlparse(url).hostname or "") if url else ""
+        if host == "note.com" or host.endswith(".note.com"):
             context_parts.append("Note.com articles sometimes require specific handling")
-        
+
         if len(content.strip()) < 200:
             context_parts.append("Content appears very short")
-        
-        if "json" in error.lower():
+
+        if "json" in str(error).lower():
             context_parts.append("Try using the 'Article Text' input method")
         
         if context_parts:
