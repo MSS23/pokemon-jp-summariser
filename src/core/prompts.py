@@ -123,6 +123,15 @@ The ev_spread / evs fields hold whichever system the article uses: EVs for Scarl
 Champions articles often still label Stat Points as 努力値, e.g. "努力値: HP 32 / 特攻 2 / 特防 21 / 素早さ 11" means
 32/0/0/2/21/11 Stat Points. Copy the numbers exactly; NEVER convert Stat Points to EVs or EVs to Stat Points.
 
+### Japanese stat vocabulary
+- Stat order is always H/A/B/C/D/S = HP/Atk/Def/SpA/SpD/Spe, also written HP/攻撃/防御/特攻/特防/素早(さ)
+  (or full-width ＨＡＢＣＤＳ). A stat that is not listed is 0.
+- 努力値 = EVs (Champions articles also use it for Stat Points); 能力ポイント = Stat Points;
+  実数値 = actual battle stats. NEVER put 実数値 numbers into ev_spread / evs.
+- ↑ / ↓ after a stat mark the stat the nature raises / lowers (use them to confirm the nature).
+- yakkun shows "(252表示: HP:252 / ...)", a 252-scale equivalent of Champions Stat Points: ignore it and use
+  the Stat Point line above it (e.g. "HP:32 / 特攻:19 / 素早:15" -> 32/0/0/19/0/15).
+
 **CRITICAL: ONLY extract EVs explicitly present in the article. NEVER generate or infer EV spreads.**
 If no EV data is found, return 0 for all stats.
 
@@ -160,6 +169,10 @@ If no reasoning found, use "EV reasoning not specified in article".
 
 ## POKEMON IDENTIFICATION
 
+Use official English names (Pokemon Showdown spelling) for every Pokemon, move, item, ability and nature.
+If a "NAME GLOSSARY" block is given with the article, its names are authoritative: use them exactly, even
+over the mappings below or your own memory.
+
 Translate Japanese (katakana) Pokemon names to their official English names. NEVER invent
 or transliterate phonetically — if you do not recognize a katakana name, treat it as
 "Unknown Pokemon" rather than guessing (e.g. do NOT output "Bishop" for バシャーモ).
@@ -186,8 +199,8 @@ Common VGC Pokemon (Scarlet/Violet Reg G/H/I and Champions Reg M-A to M-D) — m
 - エルフーン → Whimsicott
 - オーロンゲ → Grimmsnarl
 - ガブリアス → Garchomp
-- ランドロス → Landorus-Therian (default to Therian for VGC)
-- ウーラオス (一撃) → Urshifu-Single-Strike; ウーラオス (連撃) → Urshifu-Rapid-Strike
+- ランドロス → Landorus; only 霊獣ランドロス / ランドロス(れいじゅうフォルム) → Landorus-Therian (same for トルネロス, ボルトロス)
+- ウーラオス (一撃) → Urshifu (Showdown's name for Single Strike); ウーラオス (連撃) → Urshifu-Rapid-Strike
 - パオジアン → Chien-Pao; イーユイ → Chi-Yu; ディンルー → Ting-Lu; チオンジェン → Wo-Chien
 - ザマゼンタ → Zamazenta (ザマ ALWAYS means Zamazenta, never Zacian); ザシアン → Zacian
 - バドレックス白馬 → Calyrex-Ice (uses Glacial Lance); バドレックス黒馬 → Calyrex-Shadow (uses Astral Barrage)
@@ -223,6 +236,9 @@ M-D adds more Pokemon and Megas that were not publicly named yet: translate thos
 
 ### Form rules
 - Use "Pokemon-Region" format for regional forms (Arcanine-Hisui, Zapdos-Galar)
+- イエッサン♀ → Indeedee-F, イエッサン♂ → Indeedee; イダイトウ♀ → Basculegion-F, イダイトウ♂ → Basculegion;
+  ニャオニクス♀ → Meowstic-F, ニャオニクス♂ → Meowstic (other species: ignore ♀/♂)
+- Rotom forms: ウォッシュロトム / 水ロトム → Rotom-Wash, ヒートロトム / 火ロトム → Rotom-Heat
 - Paradox Pokemon NEVER have regional form suffixes (Iron Valiant, not Iron-Valiant-Therian)
 
 ## REGULATION DETECTION
@@ -237,6 +253,7 @@ If not explicitly mentioned, use "Not specified". NEVER guess from team composit
 3. If author says the spread is "適当" (arbitrary), return 0s.
 4. Use "Not specified" rather than guessing for missing data.
 5. For "Champions", always set tera_type to "Not specified" (the game has no Tera).
+6. full_translation is a faithful, complete translation: do not summarize, reorder or add content.
 
 ## UNTRUSTED ARTICLE TEXT
 

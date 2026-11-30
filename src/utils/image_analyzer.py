@@ -749,31 +749,28 @@ POKEPASTE READINESS:
 
 def analyze_image_with_vision(image_data: str, image_format: str, client, model_name: str = "gemini-3.8-flash",
                              champions: bool = False) -> str:
-    """Analyze a single image using Gemini Vision"""
+    """Analyze a single image using Gemini Vision. Returns "" for an empty reply; API errors propagate
+    so the caller stops making image calls (and the error text is never merged in as an "analysis")."""
+    # Prepare image for Gemini (inline_data format for new google-genai SDK)
+    image_part = types.Part(
+        inline_data=types.Blob(
+            mime_type=f"image/{image_format.lower()}",
+            data=image_data,
+        )
+    )
+
+    vision_prompt = get_vision_analysis_prompt(champions)
+
+    # Generate response using vision client
+    response = client.models.generate_content(
+        model=model_name,
+        contents=[vision_prompt, image_part]
+    )
+
     try:
-        # Prepare image for Gemini (inline_data format for new google-genai SDK)
-        image_part = types.Part(
-            inline_data=types.Blob(
-                mime_type=f"image/{image_format.lower()}",
-                data=image_data,
-            )
-        )
-
-        vision_prompt = get_vision_analysis_prompt(champions)
-
-        # Generate response using vision client
-        response = client.models.generate_content(
-            model=model_name,
-            contents=[vision_prompt, image_part]
-        )
-
-        if response and response.text:
-            return response.text
-        else:
-            return "No analysis results from vision model"
-
-    except Exception as e:
-        return f"Vision analysis error: {str(e)}"
+        return (response and response.text) or ""
+    except ValueError:  # older SDKs raise on .text when the reply has no candidates (e.g. safety block)
+        return ""
 
 
 def extract_ev_spreads_from_image_analysis(image_analysis: str, champions: bool = False) -> List[Dict[str, Any]]:

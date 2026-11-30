@@ -107,8 +107,11 @@ only; team data comes from Gemini.
 ## Security
 
 - **SSRF guard** (`assert_public_url`, `block_private_redirects` in `src/utils/utils.py`):
-  user URLs, every redirect hop and scraped image URLs must be `http(s)` and resolve to
-  public IPs.
+  user URLs, every redirect hop and scraped image URLs must be `http(s)`, carry no userinfo,
+  and resolve only to public IPs (any blocked address rejects the URL). Still blocked:
+  loopback, private, link-local/metadata, CGNAT, reserved, multicast, IPv6 ULA/link-local
+  and IPv4-mapped forms of these. `198.18.0.0/15` is allowed because fake-IP DNS in
+  Clash / sing-box / VPN apps answers real hostnames with it.
 - **Prompt injection:** article text is fenced as untrusted data (see step 3). Rendered
   output is HTML-escaped (`ui.components.esc`).
 - **Keys:** BYOK, session-only (see above).

@@ -20,8 +20,14 @@ result = analyzer.analyze_article_with_images(text, url)  # text, then up to 3 p
 - Calls Gemini with `response_schema=core.schema.TeamAnalysis` (JSON output).
 - Article text is cleaned and capped at `Config.MAX_CONTENT_CHARS` (50,000 characters),
   then fenced with `core.prompts.wrap_article()`.
-- Auth, quota and rate-limit failures raise `utils.errors.APILimitError` on the first
-  failure (no retries). Use `get_user_friendly_api_error_message(err)` for UI text.
+- Auth, quota, rate-limit, model-not-found and service-disabled failures raise
+  `utils.errors.APILimitError` on the first failure (no retries, to protect the daily quota).
+- Gemini overload (HTTP 500/503/504, `UNAVAILABLE`/`INTERNAL`/`DEADLINE_EXCEEDED`) raises
+  `APILimitError(error_type="overloaded")` after at most 2 retries of the same request
+  (waits about 2s then 6s, honouring a server retry-after, capped at 20s per wait and 26s total).
+  Image calls are never retried: the first error skips the remaining images and keeps the text result.
+- An empty, blocked, cut-off or unparseable Gemini reply raises `core.analyzer.GeminiError`
+  (a `ValueError`). Use `get_user_friendly_api_error_message(err)` for `APILimitError` UI text.
 
 ### Result dict
 
@@ -67,8 +73,12 @@ API keys are not read from config. Users paste their key in the sidebar.
 
 ## `utils.utils`
 
-- `assert_public_url(url)`: raises `ValueError` unless the URL is `http(s)` and resolves only
-  to public IPs. `SAFE_HOOKS` (uses `block_private_redirects`) must be passed as
+- `assert_public_url(url)`: raises `ValueError` unless the URL is `http(s)`, has no
+  userinfo (`@`) or `\` in the host part, and every resolved address is public. Blocked:
+  loopback, RFC 1918, link-local (incl. 169.254.169.254), CGNAT 100.64/10, 0/8, reserved,
+  multicast, `::1`, `fc00::/7`, `fe80::/10`, and IPv4-mapped/compatible IPv6 forms of these.
+  Allowed exception: `198.18.0.0/15` (RFC 2544), which Clash / sing-box / VPN "fake-IP" DNS
+  returns for real sites. `SAFE_HOOKS` (uses `block_private_redirects`) must be passed as
   `hooks=SAFE_HOOKS` on every request whose URL comes from users or scraped pages.
 - `create_pokepaste(pokemon_team, team_name="VGC Team") -> str`: Showdown paste; skips
   placeholder values.
