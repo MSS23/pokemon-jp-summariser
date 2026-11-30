@@ -103,6 +103,16 @@ def test_results_put_input_behind_expander():
     assert at.code  # Showdown paste with its copy button
 
 
+@pytest.mark.parametrize("page,heading", [
+    ("Help", "Getting Started"), ("Settings", "Display Preferences"), ("Switch Translation", "Coming Soon"),
+])
+def test_secondary_pages_render(page, heading):
+    at = _run()
+    at.selectbox[0].set_value(page).run()
+    assert not at.exception
+    assert heading in _markdown(at)
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_theme_tokens_follow_session_theme(theme):
     assert f"active theme: {theme}" in _markdown(_run(theme=theme))
