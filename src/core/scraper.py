@@ -11,6 +11,7 @@ from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 import time
 import logging
 
+from utils.config import Config
 from utils.utils import assert_public_url, SAFE_HOOKS
 
 # Configure logging for debugging
@@ -319,9 +320,7 @@ class ArticleScraper:
                 # Enhanced content filtering - remove obvious non-content
                 text = self._filter_content_lines(text)
                 
-                # Limit content length but be smarter about Japanese text
-                text = self._truncate_content_smartly(text)
-                
+                # No cap here: analyze_article truncates once and reports truncated_chars to the UI
                 return text
 
         except requests.RequestException as e:
@@ -556,39 +555,24 @@ class ArticleScraper:
         
         return '\n'.join(filtered_lines)
     
-    def _truncate_content_smartly(self, text: str, max_chars: int = 50000) -> str:
+    def _truncate_content_smartly(self, text: str, max_chars: int = Config.MAX_CONTENT_CHARS) -> str:
         """Smart content truncation preserving sentence boundaries.
 
-        Gemini 2.5 Flash has a 1M token context window, so we can afford
-        generous limits. Only truncate truly massive pages to prevent abuse.
+        Only truncates truly massive pages to prevent abuse. Called by the
+        analyzer, which records how many characters were dropped.
         """
         if len(text) <= max_chars:
             return text
 
-        # Try to cut at sentence boundaries for Japanese text
-        sentences = text.split('\u3002')  # Japanese period (。)
-        if len(sentences) > 1:
-            result = ""
-            for sentence in sentences:
-                if len(result + sentence + '\u3002') > max_chars:
-                    break
-                result += sentence + '\u3002'
-            if result:
-                return result
-
-        # Fallback to paragraph boundaries
-        paragraphs = text.split('\n\n')
-        if len(paragraphs) > 1:
-            result = ""
-            for paragraph in paragraphs:
-                if len(result + paragraph + '\n\n') > max_chars:
-                    break
-                result += paragraph + '\n\n'
-            if result:
-                return result.strip()
-
-        # Final fallback - simple truncation
-        return text[:max_chars]
+        # Cut at the last sentence or paragraph boundary inside the cap, but only
+        # when it is near the cap; otherwise a hard cut keeps far more content.
+        head = text[:max_chars]
+        min_keep = int(max_chars * 0.8)
+        for sep in ("。", "\n\n"):  # Japanese period, then paragraph
+            cut = head.rfind(sep)
+            if cut >= min_keep:
+                return head[:cut + len(sep)].rstrip()
+        return head
 
     def _clean_note_com_boilerplate(self, text: str) -> str:
         """
