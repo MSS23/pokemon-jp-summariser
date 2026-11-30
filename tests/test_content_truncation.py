@@ -40,3 +40,11 @@ def test_result_reports_truncated_chars():
     assert _run(ARTICLE)["truncated_chars"] == 0
     long_article = ARTICLE + "\n\n" + SENTENCE * (Config.MAX_CONTENT_CHARS // len(SENTENCE) + 50)
     assert _run(long_article)["truncated_chars"] > 0
+
+
+def test_huge_single_paragraph_is_hard_cut_not_dropped():
+    analyzer = _offline_analyzer(None)
+    text = "intro" + "。" + "x" * (Config.MAX_CONTENT_CHARS + 12_000)
+    out, cut = analyzer._preprocess_content_for_analysis(text)
+    assert len(out) == Config.MAX_CONTENT_CHARS
+    assert cut == len(text) - len(out)

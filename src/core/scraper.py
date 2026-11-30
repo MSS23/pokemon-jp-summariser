@@ -564,30 +564,15 @@ class ArticleScraper:
         if len(text) <= max_chars:
             return text
 
-        # Try to cut at sentence boundaries for Japanese text
-        sentences = text.split('\u3002')  # Japanese period (。)
-        if len(sentences) > 1:
-            result = ""
-            for sentence in sentences:
-                if len(result + sentence + '\u3002') > max_chars:
-                    break
-                result += sentence + '\u3002'
-            if result:
-                return result
-
-        # Fallback to paragraph boundaries
-        paragraphs = text.split('\n\n')
-        if len(paragraphs) > 1:
-            result = ""
-            for paragraph in paragraphs:
-                if len(result + paragraph + '\n\n') > max_chars:
-                    break
-                result += paragraph + '\n\n'
-            if result:
-                return result.strip()
-
-        # Final fallback - simple truncation
-        return text[:max_chars]
+        # Cut at the last sentence or paragraph boundary inside the cap, but only
+        # when it is near the cap; otherwise a hard cut keeps far more content.
+        head = text[:max_chars]
+        min_keep = int(max_chars * 0.8)
+        for sep in ("。", "\n\n"):  # Japanese period, then paragraph
+            cut = head.rfind(sep)
+            if cut >= min_keep:
+                return head[:cut + len(sep)].rstrip()
+        return head
 
     def _clean_note_com_boilerplate(self, text: str) -> str:
         """

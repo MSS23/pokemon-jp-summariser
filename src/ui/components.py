@@ -198,8 +198,11 @@ def render_analysis_input() -> tuple[str, str]:
         )
 
         if url and url.strip():
-            parsed = urlparse(url.strip())
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            try:
+                parsed = urlparse(url.strip())
+            except ValueError:
+                parsed = None
+            if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
                 st.caption(":material/error: Enter the full link, starting with https://")
             elif any(h in parsed.netloc.lower() for h in SUPPORTED_HOSTS):
                 st.caption(f":material/check_circle: Supported site ({parsed.netloc})")
