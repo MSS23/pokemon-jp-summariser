@@ -11,6 +11,7 @@ from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 import time
 import logging
 
+from utils.config import Config
 from utils.utils import assert_public_url, SAFE_HOOKS
 
 # Configure logging for debugging
@@ -319,9 +320,7 @@ class ArticleScraper:
                 # Enhanced content filtering - remove obvious non-content
                 text = self._filter_content_lines(text)
                 
-                # Limit content length but be smarter about Japanese text
-                text = self._truncate_content_smartly(text)
-                
+                # No cap here: analyze_article truncates once and reports truncated_chars to the UI
                 return text
 
         except requests.RequestException as e:
@@ -556,11 +555,11 @@ class ArticleScraper:
         
         return '\n'.join(filtered_lines)
     
-    def _truncate_content_smartly(self, text: str, max_chars: int = 50000) -> str:
+    def _truncate_content_smartly(self, text: str, max_chars: int = Config.MAX_CONTENT_CHARS) -> str:
         """Smart content truncation preserving sentence boundaries.
 
-        Gemini 2.5 Flash has a 1M token context window, so we can afford
-        generous limits. Only truncate truly massive pages to prevent abuse.
+        Only truncates truly massive pages to prevent abuse. Called by the
+        analyzer, which records how many characters were dropped.
         """
         if len(text) <= max_chars:
             return text

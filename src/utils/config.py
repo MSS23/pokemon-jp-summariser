@@ -43,17 +43,9 @@ class Config:
     # Override with GEMINI_MODEL (env var or Streamlit secret). 2.5 Flash reroutes to 3.5 Flash-Lite on 2026-12-01.
     DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
-    PAGE_TITLE = "Pokemon VGC Analysis"
-    PAGE_ICON = "⚔️"
-    LAYOUT = "wide"
-
-    CACHE_ENABLED = True
-    CACHE_TTL_HOURS = 24
-
-    LOG_LEVEL = "INFO"
-    LOG_DIR = "streamlit-app/logs"
-
-    FEEDBACK_ENABLED = True
+    # Article text cap shared by the analyzer (which cuts and reports truncated_chars) and the scraper's
+    # truncation helper. 50k chars is far below Gemini 3.8 Flash's context; it only stops abusive pages.
+    MAX_CONTENT_CHARS = 50_000
 
     @classmethod
     def init_config(cls, user_api_key: str = None):
@@ -86,8 +78,3 @@ class Config:
         except Exception:  # no secrets.toml
             model = None
         return model or os.getenv("GEMINI_MODEL") or cls.DEFAULT_GEMINI_MODEL
-
-    @classmethod
-    def ensure_log_directory(cls):
-        """Ensure log directory exists"""
-        os.makedirs(cls.LOG_DIR, exist_ok=True)
