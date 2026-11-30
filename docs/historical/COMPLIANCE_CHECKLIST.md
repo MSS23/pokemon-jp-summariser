@@ -1,12 +1,21 @@
-> **Historical document (2026-10-10 review).** This checklist describes the v2.0 FastAPI backend
-> (`app/backend/*`: domain allowlist, robots.txt checks, PII redaction, Redis rate limiting, age gate).
-> That code was deleted in commit `e0edf6d`; the current app is Streamlit-only and bring-your-own-key.
-> None of the controls below exist in the code today except an SSRF guard on URL fetches.
-> See `docs/REVIEW-2026-10-10.md` for the current state.
+# HISTORICAL: Compliance checklist for the deleted v2.0 FastAPI backend
+
+> **Archived. Not current status.** Moved here from the repo root on 2026-11-30.
+> This checklist describes the v2.0 FastAPI backend (`app/backend/*`: domain allowlist,
+> robots.txt checks, PII redaction, Redis rate limiting, age gate, server-held Gemini key).
+> That code was deleted in commit `e0edf6d`. The current app is Streamlit-only and
+> bring-your-own-key. **None of the controls or checkmarks below exist in the code today,
+> except an SSRF guard on URL fetches** (`src/utils/utils.py`).
+> For the current state see the root `README.md`, `docs/ARCHITECTURE.md` and
+> `docs/REVIEW-2026-10-10.md`.
+
+The original text follows unchanged. Every "✅" refers to the deleted backend.
+
+---
 
 # 🔒 Compliance Validation Checklist
 
-## ✅ All Acceptance Criteria Met
+## (Historical) "All Acceptance Criteria Met" (for the deleted backend)
 
 This document validates that the refactored Pokemon VGC Article Translator meets **ALL** acceptance criteria specified in the original requirements.
 

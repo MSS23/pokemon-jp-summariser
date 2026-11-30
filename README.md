@@ -27,9 +27,13 @@ Open http://localhost:8501, paste a Gemini API key from [Google AI Studio](https
 | Gemini API key | Sidebar (per user) | none | Required. Each user brings their own. |
 | `GEMINI_MODEL` | env var or `.streamlit/secrets.toml` | `gemini-3.8-flash` | Model used for text and image analysis. Change it here when Google retires a model. The app sends no `temperature`/`top_p`/`top_k` (newer Gemini models reject them). |
 
-## Deploy (Streamlit Community Cloud)
+## Hosting
 
-Point a new app at this repo with `app.py` as the entry file. Cloud installs `requirements.txt` and uses Python 3.11 (`runtime.txt`). No secrets are needed. Optionally set `GEMINI_MODEL` in the app's secrets.
+There is **no working public URL** right now. Run the app locally (above).
+
+The old Streamlit Community Cloud address, `https://pokemonvgctranslation.streamlit.app/`, is not a working public deployment: it does not serve the app.
+
+To deploy your own copy to Streamlit Community Cloud, point a new app at this repo with `app.py` as the entry file. Cloud installs `requirements.txt` and uses Python 3.11 (`runtime.txt`). No secrets are needed. Optionally set `GEMINI_MODEL` in the app's secrets.
 
 ## How it works
 
@@ -48,6 +52,13 @@ Point a new app at this repo with `app.py` as the entry file. Cloud installs `re
 
 Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config, the name-correction rules, and Champions Stat Point handling (validation and the image fallback). GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on every pull request and on pushes to `main`.
 
-## Status of the old compliance docs
+## Docs
 
-`COMPLIANCE_CHECKLIST.md` describes a v2.0 FastAPI backend with a domain allowlist, robots.txt checks, PII redaction, rate limiting and an age gate. That backend was removed in commit `e0edf6d`. See `docs/REVIEW-2026-10-10.md` for what exists today and what is recommended.
+- `docs/ARCHITECTURE.md`: layout, analysis flow, cache, security.
+- `docs/CLAUDE.md`: notes for coding agents.
+- `docs/REVIEW-2026-10-10.md`: dated review, kept as a record.
+- `docs/historical/COMPLIANCE_CHECKLIST.md`: archived checklist for the v2.0 FastAPI backend (domain allowlist, robots.txt checks, PII redaction, rate limiting, age gate). That backend was removed in commit `e0edf6d`; none of those controls exist today except the SSRF guard.
+
+## License
+
+This repo has no LICENSE file yet. A license has not been chosen, so no reuse rights are granted by default.

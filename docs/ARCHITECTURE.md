@@ -1,326 +1,123 @@
-# System Architecture
+# Architecture
 
-## Overview
+Last checked against the code: 2026-11-30 (after PR #3, commit `108cbd89`).
 
-The Pokemon VGC Analysis Platform follows a clean, modular architecture designed for maintainability, testability, and extensibility. Built with Python and modern web technologies, the system processes Japanese VGC content through multiple specialized components.
+The app is a single Streamlit process. There is no backend service, no database and no
+server-held API key. Each user brings their own Gemini API key.
 
-## Architecture Principles
+## Layout
 
-### 1. Separation of Concerns
-- **Core Logic**: Business logic separated from UI and utilities
-- **UI Layer**: Clean separation between presentation and data
-- **Data Layer**: Isolated database and caching concerns
-- **External Services**: API integrations abstracted through interfaces
+```
+app.py              Entry point: page routing, analysis flow, in-memory result cache
+src/core/
+  scraper.py        ArticleScraper: fetch + extract article text (note.com JSON API,
+                    Hatena Blog, liberty-note.com, generic HTML fallback)
+  analyzer.py       GeminiVGCAnalyzer: preprocess text, call Gemini, merge image data,
+                    validate and score the result
+  prompts.py        Analysis prompt + wrap_article() fence for untrusted article text
+  schema.py         Pydantic TeamAnalysis response schema, is_champions(), to_result_dict()
+  pokemon_validator.py  PokemonValidator: fixes known name/form mistranslations,
+                    validates EV / Stat Point spreads
+src/ui/
+  components.py     Input form, Pokemon cards, team showcase, summary, export section
+  sidebar.py        Navigation, API key input, history, theme, feedback
+  pages.py          Switch Translation, Settings, Help, feedback viewer pages
+  css.py            Theme tokens and custom CSS
+src/utils/
+  config.py         Config (Gemini model, MAX_CONTENT_CHARS) and init_session_state()
+  utils.py          SSRF guard, sprite URLs, EV parsing, Showdown paste builder, hashing
+  image_analyzer.py Image extraction from the article page and Gemini vision prompts
+  errors.py         APILimitError and user-facing API error messages
+src/data/
+  translations.py   Japanese to English tables (Pokemon, moves, items, abilities, natures, stats)
+tests/              Offline pytest suite
+```
 
-### 2. Dependency Injection
-- Configuration injected through dedicated Config class
-- Services instantiated with clear dependencies
-- Testable components with mockable interfaces
-
-### 3. Error Handling Strategy
-- Graceful degradation with multiple fallback strategies
-- Contextual error messages with user guidance
-- Comprehensive validation with confidence scoring
-
-## System Components
+## Analysis flow
 
 ```mermaid
-graph TD
-    A[Streamlit UI] --> B[GeminiVGCAnalyzer]
-    B --> C[ArticleScraper]
-    B --> D[PokemonValidator]
-    B --> E[Google Gemini API]
-    C --> F[Web Content]
-    B --> G[CacheManager]
-    G --> H[SQLite Cache]
-    D --> I[Pokemon Translation DB]
-    A --> J[PokeAPI]
+flowchart LR
+    U[User: URL or pasted text<br/>+ Gemini key in sidebar] --> A[app.py process_analysis]
+    A -->|cache hit| R[UI render]
+    A -->|URL| S[scraper.py<br/>SSRF-guarded fetch]
+    S --> G[analyzer.py + prompts.py<br/>Gemini, structured JSON]
+    A -->|text| G
+    G -->|fewer than 6 full spreads| I[image_analyzer.py<br/>up to 3 image calls]
+    I --> G
+    G --> V[pokemon_validator.py]
+    V --> R
+    R --> P[Showdown paste / .txt exports]
 ```
 
-## Core Components
+1. **Input.** The user pastes a URL or the article text. `app.py` builds a cache key from
+   the model id, the input type and the input, and returns a cached result if there is one.
+2. **Scrape** (URL only). `ArticleScraper` fetches the page. note.com articles are read
+   through note's public JSON API; other sites fall back to HTML extraction. Paywalled
+   note.com content is not available; only the free part is analysed.
+3. **Analyse.** `GeminiVGCAnalyzer` cleans the text and caps it at
+   `Config.MAX_CONTENT_CHARS` (50,000 characters, cut at a sentence/paragraph boundary).
+   This is the single truncation point for URLs and pasted text; the result's
+   `truncated_chars` says how many characters were dropped (0 if none). It then wraps it
+   in an `<article>` fence (`prompts.wrap_article`) so the model treats it as data, and calls
+   Gemini with `response_mime_type="application/json"` and `response_schema=TeamAnalysis`.
+   No `temperature` / `top_p` / `top_k` are sent.
+4. **Images** (URL only). If the text result does not already have six full spreads, up to
+   3 images from the page are sent to Gemini vision and merged into the result.
+5. **Validate.** `PokemonValidator` corrects known mistranslations and checks spreads.
+6. **Render.** `src/ui/` shows the team cards, spreads with the author's reasoning, strategy
+   sections, the full translation, and a Showdown paste (`create_pokepaste` in `utils.py`)
+   in a copyable code block, plus downloadable `.txt` files.
 
-### 1. Analysis Engine (`src/core/analyzer.py`)
+## Games: Scarlet/Violet and Champions
 
-**Responsibilities:**
-- Orchestrates the entire analysis workflow
-- Manages Gemini API interactions
-- Coordinates validation and caching
-- Provides confidence scoring and user guidance
+Gemini fills a `game` field in the schema. `schema.to_result_dict()` sets each Pokemon's
+`stat_system`:
 
-**Key Design Patterns:**
-- **Strategy Pattern**: Multiple generation strategies for fallbacks
-- **Template Method**: Consistent analysis workflow with customization points
-- **Facade Pattern**: Simplified interface hiding complex subsystem interactions
+- **Scarlet/Violet:** EVs, 252 per stat / 508 total, Tera types.
+- **Champions:** Stat Points, 32 per stat / 66 total (`SPREAD_LIMITS` in `schema.py`),
+  Mega Evolution, no Tera (Tera is set to "Not specified").
 
-**Performance Optimizations:**
-- Content preprocessing prioritizes VGC-relevant text
-- Multiple fallback strategies reduce failure rates
-- Intelligent prompt engineering minimizes API costs
+Cards, stat bars, validation and the paste all follow `stat_system`.
 
-### 2. Web Scraping Engine (`src/core/scraper.py`)
+## Model selection
 
-**Multi-Strategy Architecture:**
-```python
-strategies = [
-    _scrape_with_standard_headers,    # Standard browser simulation
-    _scrape_with_mobile_headers,      # Mobile user agent
-    _scrape_with_japanese_headers,    # Japan-specific optimization
-    _scrape_with_session_retry        # Session-based with delays
-]
-```
+`Config.get_gemini_model()` returns `GEMINI_MODEL` from `.streamlit/secrets.toml`, then the
+`GEMINI_MODEL` env var, then the default `gemini-3.8-flash`. Text and image calls use the
+same model.
 
-**Content Processing Pipeline:**
-1. **Extraction**: Multi-selector content identification
-2. **Filtering**: UI element removal and boilerplate cleaning
-3. **Scoring**: VGC relevance assessment
-4. **Truncation**: Smart content length management
+## API key (BYOK)
 
-**Robustness Features:**
-- Encoding detection and UTF-8 normalization
-- Dynamic content handling with delays
-- Comprehensive error recovery
+The user pastes a Gemini key in the sidebar. It lives in `st.session_state` for that browser
+session only and is never written to disk or logged. `app.get_analyzer()` builds a
+`GeminiVGCAnalyzer` per session from that key.
 
-### 3. Pokemon Validation System (`src/core/pokemon_validator.py`)
+## Result cache
 
-**Validation Pipeline:**
-1. **Name Translation**: Japanese → English with form awareness
-2. **Form Correction**: Regional form standardization
-3. **Paradox Validation**: Removal of invalid form suffixes
-4. **EV Validation**: Range and efficiency checking
+`app._result_cache()` is a plain dict behind `@st.cache_resource`, so it is shared by all
+sessions in the process. Keys are a hash of model + input type + input (URL or pasted text).
+Only successful results with a team are stored. It holds at most 100 entries (oldest evicted
+first) and is lost when the process restarts. There is no disk or SQLite cache.
 
-**Translation Database Design:**
-```python
-{
-    'サーフゴー': 'Gholdengo',                    # Direct mapping
-    'オーガポン (いどのめん)': 'Ogerpon-Wellspring',  # Form-specific
-    'トルネロス': 'Tornadus-Incarnate'             # Default form
-}
-```
+## Sprites
 
-### 4. Caching System (`src/utils/cache_manager.py`)
+`get_pokemon_sprite_url()` in `src/utils/utils.py` prefers Pokemon Showdown animated sprites
+and falls back to PokeAPI static artwork, then to a placeholder. PokeAPI is used for sprites
+only; team data comes from Gemini.
 
-**Cache Strategy:**
-- **Content-based hashing**: Prevents duplicate analyses
-- **TTL expiration**: Ensures fresh results for evolving meta
-- **URL context**: Provides source traceability
+## Security
 
-**Cache Key Generation:**
-```python
-cache_key = hashlib.md5(
-    f"{content_hash}_{url_hash}_{config_version}".encode()
-).hexdigest()
-```
+- **SSRF guard** (`assert_public_url`, `block_private_redirects` in `src/utils/utils.py`):
+  user URLs, every redirect hop and scraped image URLs must be `http(s)` and resolve to
+  public IPs.
+- **Prompt injection:** article text is fenced as untrusted data (see step 3). Rendered
+  output is HTML-escaped (`ui.components.esc`).
+- **Keys:** BYOK, session-only (see above).
 
-## Data Flow Architecture
+There is no domain allowlist, robots.txt check, rate limiting or PII redaction. Those
+belonged to the deleted FastAPI backend; see `docs/historical/COMPLIANCE_CHECKLIST.md`.
 
-### 1. Analysis Request Flow
+## Deployment
 
-```
-User Input → Content Validation → Cache Check → Scraping (if URL) → 
-Content Preprocessing → AI Analysis → Pokemon Validation → 
-Result Enhancement → Cache Storage → Response
-```
-
-### 2. Error Handling Flow
-
-```
-Exception → Error Classification → Context Generation → 
-Fallback Strategy → User Guidance → Response
-```
-
-### 3. Confidence Scoring Flow
-
-```
-Raw Result → Team Quality Assessment → Content Indicators → 
-Parsing Success → Confidence Calculation → User Guidance (if low)
-```
-
-## UI Architecture
-
-### Streamlit Multi-Page Application
-
-**Page Structure:**
-- **Analysis Home**: Primary article analysis interface
-- **Switch Translation**: Nintendo Switch screenshot analysis
-- **Results Display**: Interactive team visualization
-
-**Component Hierarchy:**
-```
-StreamlitApp
-├── AnalysisHomePage
-│   ├── InputSelector (URL/Text)
-│   ├── ProcessingIndicator
-│   └── ResultsDisplay
-├── SwitchTranslationPage
-│   ├── ImageUpload
-│   ├── AnalysisOptions
-│   └── TeamPreview
-└── SharedComponents
-    ├── PokemonCard
-    ├── EVDisplay
-    └── ExportButtons
-```
-
-## Database Architecture
-
-### SQLAlchemy Models
-
-**Team Storage:**
-```python
-class TeamAnalysis(Base):
-    id = Column(Integer, primary_key=True)
-    content_hash = Column(String, unique=True)
-    analysis_data = Column(JSON)
-    confidence_score = Column(Float)
-    created_at = Column(DateTime)
-    source_url = Column(String, nullable=True)
-```
-
-**Cache Storage:**
-```python
-class AnalysisCache(Base):
-    cache_key = Column(String, primary_key=True)
-    result_data = Column(JSON)
-    expiry_time = Column(DateTime)
-    access_count = Column(Integer, default=0)
-```
-
-## Configuration Management
-
-### Layered Configuration System
-
-1. **Environment Variables**: Production secrets and overrides
-2. **Streamlit Secrets**: Development and API keys
-3. **Default Values**: Fallback configuration
-4. **Runtime Config**: Dynamic settings based on environment
-
-**Configuration Hierarchy:**
-```python
-config_value = (
-    os.getenv('CONFIG_KEY') or 
-    st.secrets.get('config_key') or 
-    DEFAULT_VALUES.get('config_key')
-)
-```
-
-## Security Considerations
-
-### API Key Management
-- Environment variable priority
-- Streamlit secrets for development
-- No hardcoded credentials
-- Secure key rotation support
-
-### Input Validation
-- URL validation before processing
-- Content length limits
-- XSS prevention through proper escaping
-- Rate limiting for API protection
-
-### Data Privacy
-- No personal data storage
-- Content hashing for privacy
-- Optional URL anonymization
-- Cache expiration for data cleanup
-
-## Performance Architecture
-
-### Optimization Strategies
-
-**Content Processing:**
-- Smart truncation preserving important information
-- VGC-aware content prioritization
-- Parallel processing where applicable
-- Efficient memory usage patterns
-
-**API Management:**
-- Request batching for bulk operations
-- Intelligent fallback strategies
-- Cache-first approach
-- Connection pooling for external APIs
-
-**Caching Strategy:**
-- Multi-level caching (memory + persistent)
-- Intelligent cache invalidation
-- Compression for large results
-- Background cache warming
-
-## Deployment Architecture
-
-### Production Considerations
-
-**Scalability:**
-- Stateless design for horizontal scaling
-- Database connection pooling
-- External cache layer support (Redis)
-- Load balancer compatibility
-
-**Monitoring:**
-- API usage tracking
-- Performance metrics collection
-- Error rate monitoring
-- Cache hit rate analysis
-
-**Reliability:**
-- Circuit breaker pattern for external APIs
-- Graceful degradation strategies
-- Health check endpoints
-- Automated failover support
-
-## Testing Architecture
-
-### Test Strategy
-
-**Unit Tests:**
-- Component isolation with mocking
-- Business logic validation
-- Error condition testing
-- Performance boundary testing
-
-**Integration Tests:**
-- End-to-end workflow validation
-- API integration testing
-- Database interaction testing
-- Real-world content validation
-
-**Performance Tests:**
-- Load testing with realistic content
-- Memory usage profiling
-- API rate limit testing
-- Cache performance validation
-
-## Future Architecture Considerations
-
-### Extensibility Points
-
-**New Pokemon Generations:**
-- Translation database updates
-- Form validation extensions
-- Prompt engineering enhancements
-- Visual recognition updates
-
-**Additional Languages:**
-- Internationalization framework
-- Locale-specific processing
-- Multi-language translation support
-- Regional meta variations
-
-**Enhanced AI Capabilities:**
-- Multi-modal analysis expansion
-- Real-time strategy suggestions
-- Meta trend analysis
-- Predictive team building
-
-### Microservices Migration Path
-
-**Service Boundaries:**
-- Analysis Service (Core AI processing)
-- Scraping Service (Content extraction)
-- Validation Service (Pokemon data)
-- Cache Service (Results management)
-
-**Communication Patterns:**
-- REST APIs for synchronous communication
-- Message queues for async processing
-- Event sourcing for audit trails
-- Service mesh for observability
+Runs locally with `streamlit run app.py`. It can be deployed to Streamlit Community Cloud
+(`app.py` entry, `requirements.txt`, Python 3.11 via `runtime.txt`, no required secrets).
+There is no working public deployment at the moment.
