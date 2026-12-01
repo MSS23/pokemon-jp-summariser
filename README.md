@@ -24,6 +24,8 @@ python -m venv .venv
 
 Open http://localhost:8501, paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) into the sidebar, then paste an article URL or its text.
 
+The app only uses the key pasted into the sidebar, and keeps it in the session. The live test script `scripts/live_e2e.py` reads `GEMINI_API_KEY` from the environment only; `scripts/smoke_scrape.py` and `live_e2e.py --dry-scrape` need no key. See "Live checks" under [Tests and lint](#tests-and-lint).
+
 ## Configuration
 
 | Setting | Where | Default | Purpose |
@@ -35,9 +37,9 @@ Open http://localhost:8501, paste a Gemini API key from [Google AI Studio](https
 
 There is **no working public URL** right now. Run the app locally (above).
 
-The old Streamlit Community Cloud address, `https://pokemonvgctranslation.streamlit.app/`, is not a working public deployment: it does not serve the app.
+The old Streamlit Community Cloud address, `https://pokemonvgctranslation.streamlit.app/`, redirects to a Streamlit sign-in page, so it is not a working public deployment (most likely the app is private or no longer exists).
 
-To deploy your own copy to Streamlit Community Cloud, point a new app at this repo with `app.py` as the entry file. Cloud installs `requirements.txt` and uses Python 3.11 (`runtime.txt`). No secrets are needed. Optionally set `GEMINI_MODEL` in the app's secrets.
+To deploy your own copy to Streamlit Community Cloud, point a new app at this repo with `app.py` as the entry file. Cloud installs `requirements.txt`. Community Cloud ignores `runtime.txt` and defaults to Python 3.12, so choose Python 3.11 in **Advanced settings** when you deploy. You can only change the Python version later by deleting and redeploying the app. `runtime.txt` is kept for other hosts. No secrets are needed. Optionally set `GEMINI_MODEL` in the app's secrets.
 
 ## How it works
 
