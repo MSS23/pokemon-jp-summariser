@@ -1,0 +1,86 @@
+{
+  "_source": "tests/fixtures/sites/libertynote_champions_mc_psyspam.html, '個別解説' rows '実数値(能力ポイント)' (Stat Points in brackets). Salamence uses the listed H1 C18 D15 S32, not the H1 B1 C18 D14 S32 rental variant the author also mentions. Names are official English (src/data/name_lookup.py, Showdown spelling). Mega Pokemon are listed as the base species with the Mega Stone as item; ability is the pre-Mega one unless the article names only the Mega one.",
+  "url": "https://liberty-note.com/2026/10/06/gc2027-1-131th/",
+  "game": "Champions",
+  "regulation": "M-C",
+  "pokemon": [
+    {
+      "name": "Indeedee-F",
+      "item": "Rocky Helmet",
+      "ability": "Psychic Surge",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 32,
+        "Special Attack": 0,
+        "Special Defense": 2,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Armarouge",
+      "item": "Life Orb",
+      "ability": "Flash Fire",
+      "spread": {
+        "HP": 3,
+        "Attack": 0,
+        "Defense": 0,
+        "Special Attack": 31,
+        "Special Defense": 0,
+        "Speed": 32
+      }
+    },
+    {
+      "name": "Sneasler",
+      "item": "Focus Sash",
+      "ability": "Unburden",
+      "spread": {
+        "HP": 0,
+        "Attack": 32,
+        "Defense": 2,
+        "Special Attack": 0,
+        "Special Defense": 0,
+        "Speed": 32
+      }
+    },
+    {
+      "name": "Salamence",
+      "item": "Salamencite",
+      "ability": "Intimidate",
+      "spread": {
+        "HP": 1,
+        "Attack": 0,
+        "Defense": 0,
+        "Special Attack": 18,
+        "Special Defense": 15,
+        "Speed": 32
+      }
+    },
+    {
+      "name": "Metagross",
+      "item": "Metagrossite",
+      "ability": "Clear Body",
+      "spread": {
+        "HP": 14,
+        "Attack": 20,
+        "Defense": 0,
+        "Special Attack": 0,
+        "Special Defense": 0,
+        "Speed": 32
+      }
+    },
+    {
+      "name": "Kingambit",
+      "item": "Black Glasses",
+      "ability": "Defiant",
+      "spread": {
+        "HP": 30,
+        "Attack": 32,
+        "Defense": 0,
+        "Special Attack": 0,
+        "Special Defense": 3,
+        "Speed": 1
+      }
+    }
+  ]
+}

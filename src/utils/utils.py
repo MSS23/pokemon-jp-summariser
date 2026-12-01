@@ -1041,29 +1041,43 @@ def _is_blocked_ip(raw: str) -> bool:
     return not ip.is_global or ip.is_multicast
 
 
-def assert_public_url(url: str) -> None:
-    """SSRF guard: raise ValueError unless url is http(s) and its host resolves only to public IPs."""
-    # ponytail: resolve-then-fetch has a DNS-rebinding window; pin the resolved IP if this ever serves untrusted multi-tenant traffic
+def check_url_shape(url: str):
+    """Raise ValueError unless url is http(s) with a host and no userinfo/backslash. No DNS lookup."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Only http(s) URLs are supported")
     # "http://8.8.8.8@127.0.0.1/" or "http://127.0.0.1\@8.8.8.8/": parsers disagree on the host, so refuse userinfo
     if "@" in parsed.netloc or "\\" in parsed.netloc:
         raise ValueError("URLs with embedded credentials are not allowed")
+    return parsed
+
+
+def resolve_public_ip(url: str) -> str:
+    """SSRF guard: resolve url's host once and return one of its addresses. Raise ValueError unless url is
+    http(s) and every resolved address is public. safe_fetch.safe_request connects to exactly this address."""
+    parsed = check_url_shape(url)
     try:
         infos = socket.getaddrinfo(parsed.hostname, parsed.port or None)
-    except (socket.gaierror, UnicodeError):
+    except (socket.gaierror, UnicodeError, ValueError):
         raise ValueError(f"Could not resolve host: {parsed.hostname}")
-    # Reject if ANY resolved address is blocked: the HTTP client may connect to any of them
-    if any(_is_blocked_ip(info[4][0]) for info in infos):
+    # Reject if ANY resolved address is blocked: a resolver that mixes public and private answers is hostile
+    if not infos or any(_is_blocked_ip(info[4][0]) for info in infos):
         raise ValueError("URLs pointing to private or internal addresses are not allowed")
+    return infos[0][4][0]
+
+
+def assert_public_url(url: str) -> None:
+    """SSRF pre-check: raise ValueError unless url is http(s) and its host resolves only to public IPs.
+    It does not pin the address; fetch with utils.safe_fetch.safe_request, which re-resolves and pins."""
+    resolve_public_ip(url)
 
 
 def block_private_redirects(response, *args, **kwargs):
-    """requests response hook: refuse to follow a redirect into a private/internal address."""
+    """requests response hook: refuse to follow a redirect into a private/internal address.
+    Legacy: it re-resolves, so it has the DNS-rebinding gap. Production fetches use safe_fetch.safe_request."""
     if response.is_redirect:
         assert_public_url(urljoin(response.url, response.headers["location"]))
 
 
-# Pass as hooks=SAFE_HOOKS on every request whose URL comes from user input or scraped pages.
+# Kept for backwards compatibility. User- and scrape-derived URLs go through utils.safe_fetch.safe_request instead.
 SAFE_HOOKS = {"response": block_private_redirects}

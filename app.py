@@ -32,10 +32,13 @@ st.set_page_config(
 # Import application components - protected to show a useful error on failure
 try:
     from core.analyzer import GeminiVGCAnalyzer, APILimitError, get_user_friendly_api_error_message
+    from core.scraper import ArticleScraper
+    from core.team_preview import preview_team
     from ui.components import (
         render_page_header,
         render_onboarding,
         render_analysis_input,
+        render_team_preview,
         render_article_summary,
         render_truncation_notice,
         render_pokemon_team,
@@ -113,8 +116,13 @@ def process_analysis(input_type: str, content: str):
         with st.status("Analyzing content...", expanded=True) as status:
             if input_type == "url":
                 status.update(label="Scraping article...", state="running")
-                st.write("Fetching and extracting article content...")
-                scraped_content = analyzer.scrape_article(content)
+                scraped = st.session_state.get("scraped_article") or {}
+                if scraped.get("url") == content.strip() and scraped.get("text"):
+                    st.write("Using the page already fetched for the preview.")
+                    scraped_content = scraped["text"]
+                else:  # no preview, or the URL changed since: scrape again
+                    st.write("Fetching and extracting article content...")
+                    scraped_content = analyzer.scrape_article(content)
                 if not scraped_content:
                     status.update(label="Couldn't read the article", state="error")
                     st.error(
@@ -216,6 +224,18 @@ def process_analysis(input_type: str, content: str):
 """)
 
 
+def fetch_preview(url: str):
+    """Scrape url for the team preview: plain HTTP, no Gemini, so it works without an API key. Keeps the text so
+    Analyze can reuse it for the same URL. Never touches analysis_result."""
+    with st.spinner("Reading the page..."):
+        try:
+            text = ArticleScraper().scrape_article(url) or ""
+        except Exception:  # shown as the preview's "no article text" warning
+            text = ""
+    st.session_state.team_preview = {"url": url, "preview": preview_team(text)}
+    st.session_state.scraped_article = {"url": url, "text": text} if text else None
+
+
 def display_analysis_results():
     """Display analysis results"""
     result = st.session_state.analysis_result
@@ -228,7 +248,7 @@ def display_analysis_results():
     render_article_summary(result)
 
     if result.get("pokemon_team"):
-        render_pokemon_team(result.get("pokemon_team"), result.get("game", ""))
+        render_pokemon_team(result.get("pokemon_team"), result.get("game", ""), result.get("accuracy"))
 
     # Show image analysis insights if available
     render_image_analysis_section(result)
@@ -251,15 +271,39 @@ if current_page == "Analysis Home":
     input_area = st.expander("Analyze another article", icon=":material/add:") if has_result else st.container()
     with input_area:
         input_type, content = render_analysis_input()
+        clean = (content or "").strip()
 
-        if st.button("Analyze", type="primary", width="stretch", disabled=not has_key,
-                     icon=":material/translate:"):
-            if content and content.strip():
+        # Preview first (article text only, no Gemini, no key needed); only Analyze replaces results.
+        preview_clicked = False
+        if input_type == "url":
+            preview_col, analyze_col = st.columns(2)
+            with preview_col:
+                preview_clicked = st.button("Fetch & preview", width="stretch", icon=":material/visibility:",
+                                            help="Read the page and list the team it names, without using Gemini")
+        else:
+            analyze_col = st.container()
+        with analyze_col:
+            analyze_clicked = st.button("Analyze", type="primary", width="stretch", disabled=not has_key,
+                                        icon=":material/translate:")
+        if preview_clicked:
+            if clean:
+                fetch_preview(clean)
+            else:
+                st.warning("Paste an article URL first.", icon=":material/edit:")
+        if analyze_clicked:
+            if clean:
                 process_analysis(input_type, content)
             else:
                 st.warning("Paste an article URL or the article text first.", icon=":material/edit:")
         if not has_key:
-            st.caption(":material/lock: Save your API key above to enable Analyze.")
+            st.caption(":material/lock: Save your API key above to enable Analyze. Fetch & preview works without it.")
+
+        if input_type == "url":
+            stored = st.session_state.get("team_preview") or {}
+            if clean and stored.get("url") == clean:  # a preview for another URL is stale
+                render_team_preview(stored.get("preview"))
+        elif clean:
+            render_team_preview(preview_team(clean))
 
     if has_result:
         display_analysis_results()

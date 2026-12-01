@@ -1,0 +1,86 @@
+{
+  "_source": "tests/fixtures/sites/hatenablog_champions_soprano3yuiui.html, '◆個別解説' '努力値' lines (Stat Points, 66 total each). Names are official English (src/data/name_lookup.py, Showdown spelling). Mega Pokemon are listed as the base species with the Mega Stone as item; ability is the pre-Mega one unless the article names only the Mega one.",
+  "url": "https://soprano3yuiui.hatenablog.com/entry/2026/11/27/191059",
+  "game": "Champions",
+  "regulation": "M-C",
+  "pokemon": [
+    {
+      "name": "Gengar",
+      "item": "Gengarite",
+      "ability": "Cursed Body",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 0,
+        "Special Attack": 2,
+        "Special Defense": 21,
+        "Speed": 11
+      }
+    },
+    {
+      "name": "Rillaboom",
+      "item": "Occa Berry",
+      "ability": "Grassy Surge",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 9,
+        "Special Attack": 0,
+        "Special Defense": 25,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Incineroar",
+      "item": "Chople Berry",
+      "ability": "Intimidate",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 14,
+        "Special Attack": 0,
+        "Special Defense": 20,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Swampert",
+      "item": "Swampertite",
+      "ability": "Torrent",
+      "spread": {
+        "HP": 1,
+        "Attack": 30,
+        "Defense": 6,
+        "Special Attack": 0,
+        "Special Defense": 0,
+        "Speed": 29
+      }
+    },
+    {
+      "name": "Politoed",
+      "item": "Sitrus Berry",
+      "ability": "Drizzle",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 22,
+        "Special Attack": 11,
+        "Special Defense": 1,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Archaludon",
+      "item": "Leftovers",
+      "ability": "Stamina",
+      "spread": {
+        "HP": 32,
+        "Attack": 0,
+        "Defense": 1,
+        "Special Attack": 1,
+        "Special Defense": 19,
+        "Speed": 13
+      }
+    }
+  ]
+}

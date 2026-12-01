@@ -14,7 +14,8 @@ import time
 import logging
 
 from utils.config import Config
-from utils.utils import assert_public_url, SAFE_HOOKS
+from utils.safe_fetch import safe_request
+from utils.utils import assert_public_url
 
 # Configure logging for debugging
 logging.basicConfig(level=logging.INFO)
@@ -114,7 +115,12 @@ class ArticleScraper:
             True if URL appears accessible, False otherwise
         """
         try:
-            response = requests.head(url, timeout=10, hooks=SAFE_HOOKS, allow_redirects=True)
+            response = safe_request("HEAD", url, timeout=10)
+            response.close()
+            if response.status_code in (403, 405, 501):
+                # Some sites (yakkun.com) refuse HEAD but serve GET: check with a streamed GET, read nothing
+                response = safe_request("GET", url, timeout=10, stream=True)
+                response.close()
             return response.status_code < 400
         except Exception:
             return False
@@ -165,9 +171,8 @@ class ArticleScraper:
         Returns:
             Article content as string or None if failed
         """
-        assert_public_url(url)
-        if not self.validate_url(url):
-            raise ValueError("Invalid or inaccessible URL")
+        assert_public_url(url)  # fail fast on a blocked URL; every fetch below re-checks and pins each hop
+        # No HEAD pre-flight: yakkun.com answers HEAD 403 but GET 200. The strategies' GET errors are reported.
 
         # Strip tracking query params to avoid redirect/blocking issues
         url = self._clean_url(url)
@@ -182,6 +187,7 @@ class ArticleScraper:
 
         # Try strategies ordered by domain heuristics
         strategies = self._select_strategies(url)
+        last_error = None
 
         for strategy_func in strategies:
             try:
@@ -197,9 +203,11 @@ class ArticleScraper:
             except Exception as e:
                 # Log the error but continue to next strategy
                 logger.error(f"Scraping strategy failed: {strategy_func.__name__}: {str(e)}")
+                last_error = e
                 continue
-        
-        raise ValueError("All scraping strategies failed to extract meaningful content")
+
+        detail = f" (last error: {last_error})" if last_error else ""
+        raise ValueError(f"All scraping strategies failed to extract meaningful content{detail}")
 
     def _scrape_with_standard_headers(self, url: str) -> Optional[str]:
         """Standard scraping approach with comprehensive headers"""
@@ -224,7 +232,7 @@ class ArticleScraper:
             "Pragma": "no-cache"
         }
 
-        response = requests.get(url, headers=headers, timeout=20, hooks=SAFE_HOOKS)
+        response = safe_request("GET", url, headers=headers, timeout=20)
         response.raise_for_status()
         return self._process_response_content(response)
     
@@ -243,7 +251,7 @@ class ArticleScraper:
             "Upgrade-Insecure-Requests": "1",
         }
 
-        response = requests.get(url, headers=headers, timeout=20, hooks=SAFE_HOOKS)
+        response = safe_request("GET", url, headers=headers, timeout=20)
         response.raise_for_status()
         return self._process_response_content(response)
     
@@ -267,7 +275,7 @@ class ArticleScraper:
             "Referer": "https://www.google.com/"
         }
 
-        response = requests.get(url, headers=headers, timeout=25, hooks=SAFE_HOOKS)
+        response = safe_request("GET", url, headers=headers, timeout=25)
         response.raise_for_status()
         return self._process_response_content(response)
     
@@ -290,12 +298,12 @@ class ArticleScraper:
         
         try:
             # Sometimes note.com requires a session establishment
-            session.get(url, headers=headers, timeout=15, hooks=SAFE_HOOKS)
+            safe_request("GET", url, headers=headers, timeout=15, session=session)
             
             # Second request for actual content
             time.sleep(2)  # Brief delay for dynamic content
             
-            response = session.get(url, headers=headers, timeout=25, hooks=SAFE_HOOKS)
+            response = safe_request("GET", url, headers=headers, timeout=25, session=session)
             response.raise_for_status()
             return self._process_response_content(response)
         finally:
@@ -771,7 +779,7 @@ class ArticleScraper:
         }
 
         try:
-            response = requests.get(api_url, headers=headers, timeout=20, hooks=SAFE_HOOKS)
+            response = safe_request("GET", api_url, headers=headers, timeout=20)
             response.raise_for_status()
 
             api_data = response.json()

@@ -52,8 +52,11 @@ Each Pokemon: `name`, `ability`, `held_item`, `tera_type` (`"Not specified"` for
 
 - `scrape_article(url) -> str | None`: fetch and extract article text. note.com `/n/` URLs
   use note's public JSON API first; Hatena Blog and liberty-note.com have site handling;
-  other pages use generic HTML extraction. All requests use the SSRF guard.
-- `validate_url(url) -> bool`
+  other pages use generic HTML extraction. Every request goes through
+  `utils.safe_fetch.safe_request`. There is no HEAD pre-flight. If every strategy fails, the
+  `ValueError` names the last error (for example `403 Client Error`).
+- `validate_url(url) -> bool`: HEAD through `safe_request`. A 403/405/501 answer is retried as a
+  streamed GET whose body is not read (yakkun.com refuses HEAD).
 
 ## `core.pokemon_validator.PokemonValidator`
 
@@ -78,8 +81,26 @@ API keys are not read from config. Users paste their key in the sidebar.
   loopback, RFC 1918, link-local (incl. 169.254.169.254), CGNAT 100.64/10, 0/8, reserved,
   multicast, `::1`, `fc00::/7`, `fe80::/10`, and IPv4-mapped/compatible IPv6 forms of these.
   Allowed exception: `198.18.0.0/15` (RFC 2544), which Clash / sing-box / VPN "fake-IP" DNS
-  returns for real sites. `SAFE_HOOKS` (uses `block_private_redirects`) must be passed as
-  `hooks=SAFE_HOOKS` on every request whose URL comes from users or scraped pages.
+  returns for real sites. It is a pre-check only: it does not pin the address.
+- `resolve_public_ip(url) -> str`: the same checks, returning the validated address to pin.
+- `SAFE_HOOKS` / `block_private_redirects`: legacy requests hook, kept for compatibility. It
+  re-resolves on each redirect, so production code does not use it.
+
+## `utils.safe_fetch`
+
+- `safe_request(method, url, *, headers=None, timeout=20, stream=False, max_redirects=5,
+  session=None) -> requests.Response`: the only way to fetch a user- or scrape-derived URL.
+  It resolves the host once per hop, rejects the URL if any address is blocked, and connects to
+  that exact IP. Host header, cookies, SNI and certificate verification use the original
+  hostname, and verification stays on. Redirects are followed by hand: every hop is
+  re-validated and re-pinned, 303 (and 301/302 after POST) becomes GET, https to http is
+  refused, and once a hop leaves the starting origin (scheme, host, port) `Authorization`,
+  `Proxy-Authorization` and `Cookie` are removed (Cookie is rebuilt from the session jar for the
+  new URL). It raises `ValueError` for a blocked URL or hop, before connecting to it, and
+  `requests.TooManyRedirects` past the cap. Pass a `requests.Session` to keep cookies; only its
+  headers, auth and cookie jar are used, never its mounted adapters. `PinnedAdapter` refuses
+  requests that safe_request did not pin. With `stream=True`, close the response to release
+  the connection. Requires `requests>=2.32.4`.
 - `create_pokepaste(pokemon_team, team_name="VGC Team") -> str`: Showdown paste; skips
   placeholder values.
 - `get_pokemon_sprite_url(name, form=None) -> str`: Showdown animated sprite, PokeAPI

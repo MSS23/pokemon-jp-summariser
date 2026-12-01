@@ -209,25 +209,47 @@ def _write_spread(mon: Dict[str, Any], spread: Spread) -> None:
     mon["evs"] = "/".join(map(str, spread))
 
 
+def _named_in_article(found: set, name: str) -> bool:
+    """True when the model's name maps back to a Pokemon the article names (find_names keys). A form-less species
+    in the article (イエッサン) covers its forms (Indeedee-F), as in _match."""
+    key = _key(to_english(name, "pokemon"))
+    return key in found or any(key.startswith(k + "-") for k in found if is_species(k))
+
+
 def cross_check_spreads(result: Dict[str, Any], content: str) -> Dict[str, Any]:
     """Replace each Pokemon's ev_spread / evs with the article's own numbers when they can be parsed with
-    confidence and disagree with the model; note every change. Never raises; returns result."""
+    confidence and disagree with the model; note every change. Also sets result["accuracy"], one entry per team
+    member in team order: {"name", "name_source": "glossary"|"model", "spread_status": "matched"|"corrected"|
+    "missing"} plus "before"/"after" six-value strings when corrected. Never raises; returns result."""
     try:
         team = result.get("pokemon_team") if isinstance(result, dict) else None
-        if not isinstance(team, list) or not isinstance(content, str) or not content:
+        if not isinstance(team, list):
             return result
+        content = content if isinstance(content, str) else ""
         system = "SP" if is_champions(str(result.get("game") or "")) else "EV"
-        parsed, generic = spreads_by_species(content, system)
-        notes = []
+        parsed, generic = spreads_by_species(content, system) if content else ({}, set())
+        found = {_key(en) for _s, _e, _surface, kind, en in find_names(content) if kind == "pokemon"}
+        notes, accuracy = [], []
         for mon in team:
+            name = str((mon.get("name") if isinstance(mon, dict) else mon) or "")
+            entry = {"name": name, "name_source": "glossary" if _named_in_article(found, name) else "model",
+                     "spread_status": "missing"}
+            accuracy.append(entry)
             if not isinstance(mon, dict):
                 continue
-            spread = _match(parsed, generic, str(mon.get("name") or ""))
-            if not spread or _model_spread(mon) == spread:
+            spread = _match(parsed, generic, name)
+            if not spread:
                 continue
-            before = mon.get("evs") or "/".join(map(str, _model_spread(mon) or ()))
+            model = _model_spread(mon)
+            if model == spread:
+                entry["spread_status"] = "matched"
+                continue
+            before = mon.get("evs") or "/".join(map(str, model or ()))
             _write_spread(mon, spread)
+            entry.update(spread_status="corrected", before="/".join(map(str, model)) if model else "none",
+                         after=mon["evs"])
             notes.append(f"{mon.get('name')}: {before or 'none'} -> {mon['evs']}")
+        result["accuracy"] = accuracy
         if notes:
             result.setdefault("spread_corrections", []).extend(notes)
             label = "Stat Points" if system == "SP" else "EVs"

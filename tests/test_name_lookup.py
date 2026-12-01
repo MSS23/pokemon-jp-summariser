@@ -121,3 +121,15 @@ def test_validator_translates_leftover_japanese():
     assert team[0] == {"name": "Salamence", "held_item": "Salamencite", "ability": "Intimidate", "nature": "Timid",
                        "tera_type": "Not specified", "moves": ["Draco Meteor", "Protect", "Tailwind"]}
     assert team[1]["name"] == "Indeedee-F" and team[1]["held_item"] == "Psychic Seed"
+
+
+def test_glossary_ignores_hiragana_prose_for_species():
+    # Seen live in https://note.com/aoniovgc_2023/n/n8175ba307c8d: hiragana prose folded onto katakana species
+    assert build_name_glossary("るりりと遊んだ。らったと言った") == ""
+    block = build_name_glossary("ルリリとラッタ、ランドロス(れいじゅうフォルム)")
+    for pair in ("ルリリ=Azurill", "ラッタ=Raticate", "ランドロス(れいじゅうフォルム)="):
+        assert pair in block, pair
+    # Moves/items/natures keep kana folding: written in hiragana or katakana
+    assert "まもる=Protect" in build_name_glossary("まもるを選択")
+    assert "マモル=Protect" in build_name_glossary("マモルを選択")
+    assert "ヒカエメ=Modest" in build_name_glossary("ヒカエメ")

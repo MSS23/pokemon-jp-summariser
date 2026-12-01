@@ -1,0 +1,86 @@
+{
+  "_source": "tests/fixtures/sites/notecom_api_n8175ba307c8d.json (note.com API body), '3.使用構築' (ability, item) and '4.個体詳細' '【調整】' EVs. Event: Terastal Climax (special rules, no regulation letter given), so regulation is null. Ogerpon holds the Hearthflame Mask, so it is the Showdown forme Ogerpon-Hearthflame. Names are official English (src/data/name_lookup.py, Showdown spelling). Mega Pokemon are listed as the base species with the Mega Stone as item; ability is the pre-Mega one unless the article names only the Mega one.",
+  "url": "https://note.com/aoniovgc_2023/n/n8175ba307c8d",
+  "game": "Scarlet/Violet",
+  "regulation": null,
+  "pokemon": [
+    {
+      "name": "Miraidon",
+      "item": "Choice Scarf",
+      "ability": "Hadron Engine",
+      "spread": {
+        "HP": 0,
+        "Attack": 0,
+        "Defense": 4,
+        "Special Attack": 252,
+        "Special Defense": 0,
+        "Speed": 252
+      }
+    },
+    {
+      "name": "Sneasler",
+      "item": "Electric Seed",
+      "ability": "Unburden",
+      "spread": {
+        "HP": 28,
+        "Attack": 252,
+        "Defense": 92,
+        "Special Attack": 0,
+        "Special Defense": 12,
+        "Speed": 124
+      }
+    },
+    {
+      "name": "Ogerpon-Hearthflame",
+      "item": "Hearthflame Mask",
+      "ability": "Mold Breaker",
+      "spread": {
+        "HP": 252,
+        "Attack": 4,
+        "Defense": 252,
+        "Special Attack": 0,
+        "Special Defense": 0,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Azumarill",
+      "item": "Bright Powder",
+      "ability": "Sap Sipper",
+      "spread": {
+        "HP": 252,
+        "Attack": 0,
+        "Defense": 4,
+        "Special Attack": 0,
+        "Special Defense": 252,
+        "Speed": 0
+      }
+    },
+    {
+      "name": "Chien-Pao",
+      "item": "Focus Sash",
+      "ability": "Sword of Ruin",
+      "spread": {
+        "HP": 0,
+        "Attack": 252,
+        "Defense": 0,
+        "Special Attack": 0,
+        "Special Defense": 4,
+        "Speed": 252
+      }
+    },
+    {
+      "name": "Hippowdon",
+      "item": "Rocky Helmet",
+      "ability": "Sand Stream",
+      "spread": {
+        "HP": 252,
+        "Attack": 0,
+        "Defense": 252,
+        "Special Attack": 0,
+        "Special Defense": 4,
+        "Speed": 0
+      }
+    }
+  ]
+}

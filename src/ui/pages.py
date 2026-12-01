@@ -261,9 +261,12 @@ def render_help_page():
 
     st.markdown("""
 - **note.com** - Japanese VGC articles and team showcases
-- **hatenablog.com / hatenablog.jp** - Japanese Pokemon blogs
-- **Twitter/X** - Tweet threads with VGC content
-- **Plain text** - Any Japanese VGC content pasted directly
+- **Hatena Blog** (hatenablog.com / .jp, hateblo.jp) - Japanese Pokemon blogs
+- **liberty-note.com** - Team reports from top players
+- **yakkun.com** - Pokemon Tettei Kouryaku party posts
+- **FC2 blog** and **livedoor Blog** - Japanese Pokemon blogs
+- **Ameblo / Seesaa** - Best effort
+- **Plain text** - Any Japanese VGC content pasted directly (X/Twitter links can't be scraped, so paste the text)
 """)
 
     # Tips

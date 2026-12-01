@@ -1,15 +1,17 @@
 """Offline extraction tests over real Japanese team-report pages saved in tests/fixtures/sites (see SOURCES.md)."""
 
+import io
 import json
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+import requests
 
 import core.scraper as scraper_mod
 from core.scraper import ArticleScraper, _site_for
-from utils.utils import SAFE_HOOKS
 
 SITES = Path(__file__).parent / "fixtures" / "sites"
 
@@ -42,6 +44,12 @@ CASES = {
         ["黒馬", "イーユイ", "先発:エルフ+黒馬", "特化EFブエナ電テラ迅雷を75%耐え"],
         [],
     ),
+    "hatenablog_champions_soprano3yuiui.html": (
+        "https://soprano3yuiui.hatenablog.com/entry/2026/11/27/191059",
+        ["ゲンガナイト", "ラグラージナイト", "努力値: HP 32 / 特攻 2 / 特防 21 / 素早さ 11",
+         "努力値: HP 1 / 攻撃 30 / 防御 6 / 素早さ 29", "実数値: 197-*-151-146-114-118", "チームID:N4BL4FBR4D"],
+        ["関連記事", "引用をストック", "はてなブログ"],
+    ),
     "fc2_champions_ma_abomasnow.html": (
         "https://ethnicsake.blog.fc2.com/blog-entry-543.html",
         ["ユキノオー", "ガオガエン", "ヤレユータン", "実数値:202-183-111-90-111-80", "能力ポイント:H32 B1 C32 D1"],
@@ -70,6 +78,12 @@ CASES = {
         ["ドブ白馬グラードン", "バドレックス", "→ オーガポンの性格をいじっぱりからようきに変更"],
         [],
     ),
+    "notecom_api_n8175ba307c8d.json": (
+        "https://note.com/aoniovgc_2023/n/n8175ba307c8d",
+        ["Last Violet", "ハドロンエンジン こだわりスカーフ", "臆病 B4 C252 S252↑", "意地っ張り H28 A252↑ B92 D12 S124",
+         "順位 252位 レート 1707.883"],
+        [],
+    ),
 }
 # Chrome found in the saved pages' sidebars/footers, plus replacement chars and utf-8-read-as-cp932 mojibake.
 CHROME = ["最新記事", "読者になる", "コメントフォーム", "アーカイブ", "スポンサーリンク", "プロフィール", "�", "縺", "Ã"]
@@ -89,10 +103,9 @@ def _extract(name: str) -> str:
     path = SITES / name
     if path.suffix == ".json":
         api = SimpleNamespace(json=lambda: json.loads(path.read_text(encoding="utf-8")), raise_for_status=lambda: None)
-        with mock.patch("core.scraper.requests.get", return_value=api) as get:
+        with mock.patch("core.scraper.safe_request", return_value=api) as get:
             text = ArticleScraper()._scrape_note_com_api(url)
-        assert get.call_args.args[0] == f"https://note.com/api/v3/notes/{url.rsplit('/', 1)[-1]}"
-        assert get.call_args.kwargs["hooks"] is SAFE_HOOKS
+        assert get.call_args.args == ("GET", f"https://note.com/api/v3/notes/{url.rsplit('/', 1)[-1]}")
         return text
     return ArticleScraper()._process_response_content(_fake_response(path, url))
 
@@ -170,3 +183,43 @@ def test_note_api_only_for_real_note_hosts(monkeypatch):
     assert s.scrape_article("https://evil.com/?u=note.com/user/n/nabc").startswith("generic")
     s._scrape_note_com_api.assert_not_called()
     assert s.scrape_article("https://note.com/user/n/nabc").startswith("note body")
+
+
+def test_yakkun_head_403_get_200_scrapes(monkeypatch):
+    """yakkun.com answers HEAD with 403 but GET with 200. Mocked at the transport (DNS + pinned adapter), so the
+    real safe_request and PinnedAdapter path runs: no HEAD gate in scrape_article, and validate_url falls back to a GET."""
+    url = "https://yakkun.com/bbs/party/n8774"
+    page = (SITES / "yakkun_champions_mc_empoleon.html").read_bytes()
+    sent = []
+
+    def fake_send(self, request, **kwargs):
+        sent.append((request.method, getattr(request, "_pinned_ip", None), request.headers["Host"]))
+        resp = requests.Response()
+        resp.status_code = 403 if request.method == "HEAD" else 200
+        resp._content = b"" if request.method == "HEAD" else page
+        resp.raw = io.BytesIO(resp._content)  # lets a streamed response close
+        resp.headers["Content-Type"] = "text/html"
+        resp.url, resp.request = request.url, request
+        return resp
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))])
+    # Replace the base transport only, so PinnedAdapter.send (pin check, Host header) still runs on top of it
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
+
+    text = ArticleScraper().scrape_article(url)
+    assert "エンペルト @ヨプのみ (ひかえめ) かちき" in text
+    assert sent and all(m == "GET" for m, _, _ in sent)  # scrape_article sends no HEAD
+    assert all(ip == "93.184.216.34" and host == "yakkun.com" for _, ip, host in sent)
+
+    sent.clear()
+    assert ArticleScraper().validate_url(url) is True
+    assert [m for m, _, _ in sent] == ["HEAD", "GET"]
+
+
+def test_all_strategies_failing_reports_http_status(monkeypatch):
+    monkeypatch.setattr(scraper_mod, "assert_public_url", lambda url: None)
+    s = ArticleScraper()
+    err = requests.HTTPError("403 Client Error: Forbidden for url: https://example.com/x")
+    s._select_strategies = lambda url: [mock.Mock(side_effect=err, __name__="strategy")]
+    with pytest.raises(ValueError, match="403 Client Error"):
+        s.scrape_article("https://example.com/x")

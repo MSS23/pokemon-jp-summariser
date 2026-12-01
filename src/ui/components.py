@@ -4,6 +4,7 @@ Neon Dex design system with holographic cards and animated elements.
 """
 
 import html as _html
+import re
 import streamlit as st
 from typing import Dict, List, Any
 from urllib.parse import urlparse
@@ -13,6 +14,7 @@ from utils import (
     get_pokemon_type_class,
     create_pokepaste,
 )
+from ui.samples import SAMPLE_ARTICLES
 
 
 def esc(value: Any) -> str:
@@ -150,6 +152,13 @@ def render_onboarding():
 
 
 SUPPORTED_HOSTS = ("note.com", "hatenablog", "hatena.ne.jp", "hateblo.jp")
+URL_KEY = "article_url"  # session_state key of the Article URL widget
+
+
+def fill_sample_url(url: str) -> None:
+    """Quick-fill callback: puts a sample URL in the URL box. Callbacks run before the rerun renders the widget,
+    so setting its state here is allowed. It never starts an analysis."""
+    st.session_state[URL_KEY] = url
 
 
 def render_analysis_input() -> tuple[str, str]:
@@ -191,10 +200,16 @@ def render_analysis_input() -> tuple[str, str]:
     )
 
     if input_method == "Article URL":
+        with st.popover("Try a sample article", icon=":material/science:"):
+            st.caption("Fills in the URL only. Nothing is analysed until you press a button.")
+            for i, sample in enumerate(SAMPLE_ARTICLES):
+                st.button(sample["title"], key=f"sample_article_{i}", on_click=fill_sample_url,
+                          args=(sample["url"],), type="tertiary")
         url = st.text_input(
             "Article URL",
             placeholder="https://note.com/example/article",
             help="Supported: note.com, Hatena blogs, and most public Japanese blogs",
+            key=URL_KEY,
         )
 
         if url and url.strip():
@@ -229,6 +244,54 @@ def render_analysis_input() -> tuple[str, str]:
         return "text", text
 
 
+_GAME_LABELS = {"champions": "Pokémon Champions", "sv": "Scarlet/Violet"}
+
+
+def render_team_preview(preview: Dict[str, Any]) -> None:
+    """The pre-analysis team preview from core.team_preview.preview_team (article text only, no AI)."""
+    preview = preview if isinstance(preview, dict) else {}
+    pokemon = [p for p in preview.get("pokemon") or [] if isinstance(p, dict)]
+    warnings = [str(w) for w in preview.get("warnings") or []]
+    if pokemon:
+        rows = ""
+        for p in pokemon:
+            extras = " · ".join(esc(v) for v in (p.get("item"), p.get("ability")) if v)
+            spread = f' <code>{esc(p["spread"])}</code>' if p.get("spread") else ""
+            rows += f'<li><strong>{esc(p.get("name"))}</strong>{" · " + extras if extras else ""}{spread}</li>'
+        game = _GAME_LABELS.get(preview.get("game"), "game not detected")
+        st.markdown(
+            f'<div class="info-block info-block--info team-preview">'
+            f'<h4>Team preview: {len(pokemon)} found · {esc(game)}</h4>'
+            f'<ul class="team-preview__list">{rows}</ul>'
+            f'<p class="team-preview__note">Read from the article text only, before any AI call. '
+            f'Press Analyze for the full translation.</p></div>',
+            unsafe_allow_html=True,
+        )
+    if warnings:
+        st.warning("\n".join(f"- {w}" for w in warnings), icon=":material/warning:")
+
+
+_ACCURACY_BADGES = {
+    "matched": ("Matched article", "acc-badge--matched", "Spread matches the numbers in the article text."),
+    "corrected": ("Corrected from article", "acc-badge--corrected", ""),
+    "missing": ("Unverified", "acc-badge--unverified", "No spread in the article text to check against."),
+}
+
+
+def accuracy_badge_html(entry: Any) -> str:
+    """Badge for one result["accuracy"] entry (core.spread_parser.cross_check_spreads); "" without an entry.
+    An unknown status shows as Unverified, never as verified."""
+    if not isinstance(entry, dict):
+        return ""
+    status = entry.get("spread_status")
+    label, cls, tip = _ACCURACY_BADGES.get(status, _ACCURACY_BADGES["missing"])
+    if status == "corrected":
+        tip = f"The AI read {entry.get('before') or 'none'}; the article says {entry.get('after') or 'unknown'}."
+    if entry.get("name_source") == "model":
+        tip += " Name not found in the article text."
+    return f'<span class="acc-badge {cls}" title="{esc(tip.strip())}">{label}</span>'
+
+
 def uses_stat_points(pokemon: Dict[str, Any], game: str = "") -> bool:
     """Champions spreads are Stat Points (32/66); Scarlet/Violet spreads are EVs (252/508)."""
     system = pokemon.get("stat_system")
@@ -237,7 +300,7 @@ def uses_stat_points(pokemon: Dict[str, Any], game: str = "") -> bool:
     return "champions" in (game or "").lower()
 
 
-def render_pokemon_card(pokemon: Dict[str, Any], index: int, game: str = ""):
+def render_pokemon_card(pokemon: Dict[str, Any], index: int, game: str = "", accuracy: Any = None):
     """Render a Pokemon card with stats, moves, EVs, and strategy."""
     name = pokemon.get("name", "Unknown Pokemon")
     tera_type = pokemon.get("tera_type", "Unknown")
@@ -270,7 +333,7 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int, game: str = ""):
         f'onerror="this.style.display=\'none\'" style="animation-delay: {delay + 0.2}s;"/>'
         f'<div class="pkmn-card__info">'
         f'<h2 class="pkmn-card__name">{esc(name)}</h2>'
-        f'{tera_badge}'
+        f'{tera_badge}{accuracy_badge_html(accuracy)}'
         f'</div>'
         f'</div>'
         f'<div class="pkmn-card__body">'
@@ -377,6 +440,16 @@ def _render_strategy_html(ev_explanation: str) -> str:
     )
 
 
+# Fallback strings the analyzer writes when it has no strategy text.
+_STRATEGY_PLACEHOLDERS = {
+    "Team strategy analysis recovered",
+    "Team strategy details not fully extracted",
+    "Strategy not specified",
+    "Unable to process due to type error in validation",
+    "",
+}
+
+
 def render_article_summary(analysis_result: Dict[str, Any]):
     """Render article summary with metadata and strategic analysis."""
     title = analysis_result.get("title", "VGC Team Analysis")
@@ -422,17 +495,8 @@ def render_article_summary(analysis_result: Dict[str, Any]):
             unsafe_allow_html=True,
         )
 
-    # Strategic analysis blocks
-    _placeholder_values = {
-        "Team strategy analysis recovered",
-        "Team strategy details not fully extracted",
-        "Strategy not specified",
-        "Unable to process due to type error in validation",
-        "",
-    }
-
     overall_strategy = analysis_result.get("overall_strategy", "")
-    if overall_strategy and overall_strategy not in _placeholder_values:
+    if overall_strategy and overall_strategy not in _STRATEGY_PLACEHOLDERS:
         st.markdown(
             f"""
             <div class="info-block info-block--info">
@@ -514,7 +578,7 @@ def render_article_summary(analysis_result: Dict[str, Any]):
             st.markdown(full_translation)
 
 
-def render_pokemon_team(pokemon_team, game: str = ""):
+def render_pokemon_team(pokemon_team, game: str = "", accuracy: Any = None):
     """Render the Pokemon team with sprite grid and detailed cards."""
     st.markdown(
         """
@@ -565,11 +629,16 @@ def render_pokemon_team(pokemon_team, game: str = ""):
     grid_html += "</div>"
     st.markdown(grid_html, unsafe_allow_html=True)
 
+    # result["accuracy"] is in team order; the name check guards against entries the filter above dropped.
+    acc = accuracy if isinstance(accuracy, list) else []
+    entries = [acc[j] if j < len(acc) and isinstance(acc[j], dict) and acc[j].get("name") == p.get("name") else None
+               for j, p in enumerate(team_list)]
+
     # Detailed cards, two per row (Streamlit stacks columns on phones)
     for i in range(0, len(team_list), 2):
         for col, j in zip(st.columns(2), range(i, min(i + 2, len(team_list)))):
             with col:
-                render_pokemon_card(team_list[j], j, game)
+                render_pokemon_card(team_list[j], j, game, entries[j])
 
 
 def render_export_section(analysis_result: Dict[str, Any]):
@@ -588,6 +657,27 @@ def render_export_section(analysis_result: Dict[str, Any]):
         "Teambuilder, New team, Import from text."
     )
     st.code(pokepaste_content, language=None)
+
+    corrections = [f"{e.get('name')}: {e.get('before')} → {e.get('after')}"
+                   for e in analysis_result.get("accuracy") or []
+                   if isinstance(e, dict) and e.get("spread_status") == "corrected"]
+    corrections = corrections or [str(c) for c in analysis_result.get("spread_corrections") or []]
+    if corrections:
+        items = "".join(f"<li>{esc(c)}</li>" for c in corrections)
+        st.markdown(
+            f'<div class="info-block info-block--warning"><h4>Spreads corrected from the article</h4>'
+            f'<ul class="team-preview__list">{items}</ul></div>',
+            unsafe_allow_html=True,
+        )
+
+    share = format_share_text(analysis_result, st.session_state.get("current_url") or "")
+    st.markdown("**Share**")
+    st.caption("Copy a short summary of the team for Discord or a plain-text post.")
+    discord_tab, plain_tab = st.tabs(["Discord", "Plain text"])
+    with discord_tab:
+        st.code(share["discord_md"], language=None)
+    with plain_tab:
+        st.code(share["compact"], language=None)
 
     col1, col2 = st.columns(2)
 
@@ -616,6 +706,64 @@ def render_export_section(analysis_result: Dict[str, Any]):
 
     with st.expander("Raw JSON Data", expanded=False):
         st.json(analysis_result)
+
+
+_PLACEHOLDERS = {"", "not specified", "unknown", "none", "n/a", "no item"}
+_MENTION = re.compile(r"@(everyone|here)", re.IGNORECASE)
+
+
+def _one_line(value: Any, limit: int = 0) -> str:
+    """Collapse newlines and runs of whitespace; cut to limit characters with an ellipsis."""
+    text = " ".join(str(value or "").split())
+    return text[:limit - 1].rstrip() + "…" if limit and len(text) > limit else text
+
+
+def _no_mentions(text: str) -> str:
+    """Break @everyone / @here with a zero-width space so pasting the text pings nobody."""
+    return _MENTION.sub("@​\\1", text)
+
+
+def _discord_safe(text: str) -> str:
+    """Backslash-escape Discord markdown. Escaping < also stops <@id>, <@&role> and <#channel> mentions."""
+    return _no_mentions(re.sub(r"([\\`*_~|<>\[\]])", r"\\\1", text))
+
+
+def _plain_safe(text: str) -> str:
+    """Plain-text variant: drop <, > and backticks so no HTML tag or code span survives."""
+    return _no_mentions(re.sub(r"[<>`]", "", text))
+
+
+def format_share_text(result: Dict[str, Any], source_url: str) -> Dict[str, str]:
+    """Share pack for a result: {"discord_md", "compact"}. Title, game / regulation, up to 6 "Name @ Item" lines,
+    a one-line strategy (~200 chars) and the source URL (http/https only). Pure; neutralises markdown, HTML and
+    mention injection from article or model text."""
+    result = result if isinstance(result, dict) else {}
+    title = _one_line(result.get("title"), 120) or "VGC Team"
+    game = _one_line(result.get("game"))
+    low = game.lower()
+    game = ("Pokémon Champions" if "champions" in low
+            else "Scarlet/Violet" if "scarlet" in low or "violet" in low or low == "sv"
+            else "" if low in _PLACEHOLDERS else game)
+    regulation = _one_line(result.get("regulation"))
+    regulation = "" if regulation.lower() in _PLACEHOLDERS else regulation
+    label = " · ".join(v for v in (game, regulation) if v)
+    team = []
+    for mon in (result.get("pokemon_team") or [])[:6]:
+        mon = mon if isinstance(mon, dict) else {"name": mon}
+        name = _one_line(mon.get("name"), 60) or "Unknown"
+        item = _one_line(mon.get("held_item"), 60)
+        team.append(name if item.lower() in _PLACEHOLDERS else f"{name} @ {item}")
+    strategy = _one_line(result.get("overall_strategy"))
+    strategy = "" if strategy in _STRATEGY_PLACEHOLDERS or strategy.lower() in _PLACEHOLDERS else _one_line(strategy, 200)
+    url = re.sub(r"[\s<>`]", "", str(source_url or ""))
+    url = _no_mentions(url) if re.match(r"https?://", url, re.IGNORECASE) else ""
+
+    discord = [f"**{_discord_safe(title)}**"] + ([_discord_safe(label)] if label else [])
+    discord += [f"- {_discord_safe(line)}" for line in team]
+    discord += ([f"> {_discord_safe(strategy)}"] if strategy else []) + ([f"Source: <{url}>"] if url else [])
+    compact = [_plain_safe(line) for line in (f"{title} ({label})" if label else title, " / ".join(team), strategy)
+               if line] + ([url] if url else [])
+    return {"discord_md": "\n".join(discord), "compact": "\n".join(compact)}
 
 
 def create_translation_export(analysis_result: Dict[str, Any]) -> str:

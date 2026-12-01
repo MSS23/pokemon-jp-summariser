@@ -1,6 +1,6 @@
 # Architecture
 
-Last checked against the code: 2026-11-30 (after PR #3, commit `108cbd89`).
+Last checked against the code: dev 5e7fcb6 + PJS-9 (1 Dec 2026).
 
 The app is a single Streamlit process. There is no backend service, no database and no
 server-held API key. Each user brings their own Gemini API key.
@@ -11,7 +11,8 @@ server-held API key. Each user brings their own Gemini API key.
 app.py              Entry point: page routing, analysis flow, in-memory result cache
 src/core/
   scraper.py        ArticleScraper: fetch + extract article text (note.com JSON API,
-                    Hatena Blog, liberty-note.com, generic HTML fallback)
+                    Hatena Blog, liberty-note.com, FC2, livedoor, yakkun.com, generic HTML fallback)
+  spread_parser.py  Finds spreads in the article text; cross_check_spreads() checks Gemini's
   analyzer.py       GeminiVGCAnalyzer: preprocess text, call Gemini, merge image data,
                     validate and score the result
   prompts.py        Analysis prompt + wrap_article() fence for untrusted article text
@@ -25,12 +26,20 @@ src/ui/
   css.py            Theme tokens and custom CSS
 src/utils/
   config.py         Config (Gemini model, MAX_CONTENT_CHARS) and init_session_state()
-  utils.py          SSRF guard, sprite URLs, EV parsing, Showdown paste builder, hashing
+  utils.py          SSRF checks, sprite URLs, EV parsing, Showdown paste builder, hashing
+  safe_fetch.py     safe_request(): pinned, redirect-checked fetch for user/scraped URLs
   image_analyzer.py Image extraction from the article page and Gemini vision prompts
   errors.py         APILimitError and user-facing API error messages
 src/data/
   translations.py   Japanese to English tables (Pokemon, moves, items, abilities, natures, stats)
-tests/              Offline pytest suite
+  name_lookup.py    Official JP -> EN names (PokeAPI + Showdown forms), prompt name glossary
+scripts/
+  smoke_scrape.py   Live scrape check of the reference articles (no Gemini, no key)
+  live_e2e.py       Live scrape + one Gemini call per article, scored against golden files;
+                    stops on quota / 429 / persistent overload
+  _reference.py     Shared reference URLs + expected substrings, key-free scraper loader
+tests/              Offline pytest suite; fixtures/sites (saved articles), fixtures/golden
+.github/workflows/ci.yml  ruff + pytest on PRs to main/dev and pushes to main (doc-only skipped)
 ```
 
 ## Analysis flow
@@ -106,12 +115,15 @@ only; team data comes from Gemini.
 
 ## Security
 
-- **SSRF guard** (`assert_public_url`, `block_private_redirects` in `src/utils/utils.py`):
-  user URLs, every redirect hop and scraped image URLs must be `http(s)`, carry no userinfo,
-  and resolve only to public IPs (any blocked address rejects the URL). Still blocked:
-  loopback, private, link-local/metadata, CGNAT, reserved, multicast, IPv6 ULA/link-local
-  and IPv4-mapped forms of these. `198.18.0.0/15` is allowed because fake-IP DNS in
-  Clash / sing-box / VPN apps answers real hostnames with it.
+- **SSRF guard** (`safe_request` in `src/utils/safe_fetch.py`, checks in `src/utils/utils.py`):
+  user URLs, the note.com API, every redirect hop and scraped image URLs must be `http(s)`,
+  carry no userinfo, and resolve only to public IPs (any blocked address rejects the URL).
+  Still blocked: loopback, private, link-local/metadata, CGNAT, reserved, multicast, IPv6
+  ULA/link-local and IPv4-mapped forms of these. `198.18.0.0/15` is allowed because fake-IP
+  DNS in Clash / sing-box / VPN apps answers real hostnames with it. The host is resolved once
+  per hop and the connection goes to that exact IP (a custom `HTTPAdapter`; SNI and certificate
+  checks still use the hostname), so DNS rebinding cannot swap in a private address between
+  the check and the connect. Redirects are followed by hand and re-checked on every hop (max 5).
 - **Prompt injection:** article text is fenced as untrusted data (see step 3). Rendered
   output is HTML-escaped (`ui.components.esc`).
 - **Keys:** BYOK, session-only (see above).

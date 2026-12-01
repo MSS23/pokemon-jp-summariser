@@ -7,6 +7,10 @@ Paste a Japanese Pokémon VGC team report (note.com, Hatena Blog, liberty-note.c
 - EV / Stat Point spreads, plus the author's reasoning for them ("survives X", "outspeeds Y") translated with full stat names
 - team strategy, strengths/weaknesses, synergies and a full English translation of the article
 - downloadable translation and paste `.txt` files
+- **Fetch & preview** before Analyze: reads the page and lists the team it names (items, abilities, spreads where the text states them) without Gemini and without an API key, so you know the page came through before spending quota. Analyze then reuses the fetched text. Pasted text is previewed as you go
+- **accuracy badges** on each card: "Matched article", "Corrected from article" or "Unverified" (no spread in the text to check), from a deterministic parse of the article; corrections are listed under Export
+- **Try a sample article**: five reference articles that fill the URL box (nothing runs until you press a button)
+- **share pack** under Export: a Discord-safe summary and a plain-text one (title, game, up to 6 `Name @ Item`, one-line strategy, source URL)
 
 It is a single Streamlit app. Analysis is done by Google Gemini using **the user's own API key**, which they paste into the sidebar. The key is kept in their Streamlit session only and never stored on the server.
 
@@ -40,7 +44,7 @@ To deploy your own copy to Streamlit Community Cloud, point a new app at this re
 `app.py` (routing, analysis flow, result cache) → `src/core/scraper.py` (fetch and extract the article; note.com is read through its public JSON API) → `src/core/analyzer.py` + `src/core/prompts.py` (Gemini call returning JSON) → `src/core/pokemon_validator.py` (fixes known name mistranslations) → `src/ui/` (rendering, Showdown export).
 
 - **Caching:** successful results are cached in memory per (model, URL or text), so analysing the same article again costs no Gemini call. The cache holds 100 entries and is lost when the app restarts.
-- **URL safety:** only `http(s)` URLs that resolve to public IPs are fetched, and redirects into private or internal addresses are refused (SSRF guard in `src/utils/utils.py`). This also covers images found on the page.
+- **URL safety:** only `http(s)` URLs that resolve to public IPs are fetched (SSRF guard: `safe_request` in `src/utils/safe_fetch.py`, address rules in `src/utils/utils.py`). The host is resolved once and the connection is pinned to that validated IP, so a DNS-rebinding answer cannot swap in an internal address. Redirects are followed by hand and every hop is re-checked; https to http is refused. `198.18.0.0/15` is allowed because VPN / Clash fake-IP DNS answers from it. This also covers the note.com API and images found on the page.
 - **Paywalled note.com articles:** only the free part is available. The app analyses whatever text is public.
 
 ## Tests and lint
@@ -50,7 +54,17 @@ To deploy your own copy to Streamlit Community Cloud, point a new app at this re
 .venv/Scripts/ruff check .
 ```
 
-Tests are offline. They cover the SSRF guard, the Showdown paste export, API-error handling, model config, the name-correction rules, and Champions Stat Point handling (validation and the image fallback). GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on every pull request and on pushes to `main`.
+Tests are offline (200+ cases). Suites: site scrapers (real Japanese articles saved under `tests/fixtures/sites`), safe fetch / SSRF guard, spread parser, name lookup, Gemini error handling and overload retry, Showdown paste export and Champions Stat Points, the UI pages, the CI workflow, and the two scripts below. GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on pull requests to `main` or `dev` and on pushes to `main`. Changes that only touch Markdown, `docs/`, `LICENSE*` or `.gitignore` skip CI, and a newer push cancels the older run.
+
+Live checks (they use the network, so they are not part of pytest):
+
+```bash
+python scripts/smoke_scrape.py                 # scrape the 5 reference articles, PASS/FAIL per URL, no API key
+python scripts/live_e2e.py --dry-scrape        # same articles, scrape + preview only
+GEMINI_API_KEY=... python scripts/live_e2e.py --budget 5 --out report.json   # at most 5 Gemini requests
+```
+
+`live_e2e.py` scores each result against `tests/fixtures/golden/*.json`. It sends exactly one Gemini request per article (overload retries are off for the run), `--budget` caps the requests actually sent, and it stops at the first quota, rate-limit (429) or overload error. The key is scrubbed from all logs, stdout/stderr and the report.
 
 ## Docs
 
