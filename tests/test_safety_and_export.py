@@ -183,3 +183,32 @@ def test_gemini_model_env_override(monkeypatch):
     assert Config.get_gemini_model() == Config.DEFAULT_GEMINI_MODEL
     monkeypatch.setenv("GEMINI_MODEL", "gemini-test-model")
     assert Config.get_gemini_model() == "gemini-test-model"
+
+
+def test_image_extraction_refuses_private_page(monkeypatch):
+    from utils.image_analyzer import extract_images_from_url
+    _resolve_to(monkeypatch, "10.0.0.1")
+    with pytest.raises(ValueError, match="private or internal"):
+        extract_images_from_url("https://example.com/post")
+
+
+def test_image_extraction_skips_scraped_image_on_private_host(monkeypatch):
+    """The page is public, its <img> points at a host resolving to cloud metadata: never fetched."""
+    import socket
+    import requests
+    from utils.image_analyzer import extract_images_from_url
+
+    table = {"blog.test": "93.184.216.34", "metadata.test": "169.254.169.254"}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [(2, 1, 6, "", (table[host], 0))])
+    fetched = []
+
+    def fake_send(self, request, **kwargs):
+        fetched.append(request.url)
+        resp = requests.Response()
+        resp.status_code, resp.url, resp.request = 200, request.url, request
+        resp._content = b'<html><body><img src="http://metadata.test/team.png" width="800" height="600"></body></html>'
+        return resp
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
+    assert extract_images_from_url("https://blog.test/post") == []
+    assert fetched == ["https://blog.test/post"]

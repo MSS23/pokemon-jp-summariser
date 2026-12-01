@@ -1,10 +1,17 @@
 name: CI
 
+# Doc-only changes skip CI, dev pushes are covered by their PR, and a newer push cancels the older run.
 on:
   pull_request:
     branches: [main, dev]
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE*", ".gitignore"]
   push:
-    branches: [main, dev]
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE*", ".gitignore"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,6 +19,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

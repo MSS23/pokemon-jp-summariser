@@ -87,13 +87,16 @@ def initialize_gemini_client(api_key: str):
 class GeminiVGCAnalyzer:
     """Pokemon VGC analyzer using Google Gemini AI"""
 
-    def __init__(self, api_key: str = None):
+    def __init__(self, api_key: str = None, max_overload_retries: Optional[int] = None):
         """
         Initialize the analyzer with Gemini configuration
 
         Args:
             api_key: Optional Google Gemini API key. If not provided, will try to get from config.
+            max_overload_retries: Cap on overload retries per request (None = all of OVERLOAD_BACKOFF, the app's
+                default; 0 = one request only, as scripts/live_e2e.py uses to keep its request budget exact).
         """
+        self.max_overload_retries = max_overload_retries
         logger.info("Initializing GeminiVGCAnalyzer")
 
         try:
@@ -697,11 +700,11 @@ class GeminiVGCAnalyzer:
         return truncated, len(result) - len(truncated)
     
     def _generate_standard(self, prompt: str, content: str) -> Dict[str, Any]:
-        """One Gemini call (plus up to 2 retries on overload), parsed into the result dict."""
+        """One Gemini call (plus up to 2 retries on overload, fewer if max_overload_retries says so), parsed."""
         logger.info("Making standard API call to Gemini")
         logger.debug(f"Prompt length: {len(prompt)} chars")
         slept = 0.0
-        for delay in (*OVERLOAD_BACKOFF, None):
+        for delay in (*OVERLOAD_BACKOFF[:getattr(self, "max_overload_retries", None)], None):
             try:
                 response = self.client.models.generate_content(
                     model=self.model_name, contents=prompt, config=self.generation_config

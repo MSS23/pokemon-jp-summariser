@@ -1,0 +1,44 @@
+{
+  "_source": "tests/fixtures/sites/notecom_api_ne2ad76a9686d.json (note.com API body), '個体解説'. Spreads are only described in words (H:16n+1, S: outspeeds X) and shown in images, so every spread is null. Abilities are null where the text never names one; Espathra's Speed Boost is from 'めいそうとかそくをバトンタッチ' / '3加速', Pelipper's Drizzle from 'あめふらし役', Raichu's Lightning Rod from 'メガシンカ前の特性:ひらいしん'. Names are official English (src/data/name_lookup.py, Showdown spelling). Mega Pokemon are listed as the base species with the Mega Stone as item; ability is the pre-Mega one unless the article names only the Mega one.",
+  "url": "https://note.com/bellbird63/n/ne2ad76a9686d",
+  "game": "Champions",
+  "regulation": "M-C",
+  "pokemon": [
+    {
+      "name": "Espathra",
+      "item": "Grassy Seed",
+      "ability": "Speed Boost",
+      "spread": null
+    },
+    {
+      "name": "Raichu",
+      "item": "Raichunite Y",
+      "ability": "Lightning Rod",
+      "spread": null
+    },
+    {
+      "name": "Archaludon",
+      "item": "Leftovers",
+      "ability": null,
+      "spread": null
+    },
+    {
+      "name": "Pelipper",
+      "item": "Sitrus Berry",
+      "ability": "Drizzle",
+      "spread": null
+    },
+    {
+      "name": "Rillaboom",
+      "item": "Miracle Seed",
+      "ability": null,
+      "spread": null
+    },
+    {
+      "name": "Basculegion-F",
+      "item": "Life Orb",
+      "ability": null,
+      "spread": null
+    }
+  ]
+}

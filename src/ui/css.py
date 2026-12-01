@@ -753,6 +753,27 @@ def apply_custom_css():
     .pkmn-card__badge.type-fighting, .pkmn-card__badge.type-poison, .pkmn-card__badge.type-ghost,
     .pkmn-card__badge.type-dragon, .pkmn-card__badge.type-dark { color: #FFFFFF; }
 
+    /* Spread check against the article text (cross_check_spreads accuracy entries) */
+    .acc-badge {
+        display: inline-flex;
+        align-items: center;
+        margin-left: var(--sp-2);
+        padding: 2px var(--sp-2);
+        border: 1px solid var(--border);
+        border-radius: var(--r-sm);
+        font-size: 0.65rem;
+        font-weight: 700;
+        color: var(--text-secondary);
+        cursor: help;
+    }
+    .acc-badge--matched { color: var(--success); border-color: var(--success); background: var(--success-dim); }
+    .acc-badge--corrected { color: var(--warning); border-color: var(--warning); background: var(--warning-dim); }
+
+    /* Pre-analysis team preview and the corrections list under Export */
+    .team-preview__list { margin: 0 0 var(--sp-3) 0; padding-left: var(--sp-5); font-size: 0.875rem; }
+    .team-preview__list li { margin-bottom: var(--sp-1); color: var(--text-primary); }
+    .info-block .team-preview__note { font-size: 0.75rem; color: var(--text-secondary); }
+
     .pkmn-card__body {
         padding: var(--sp-5) var(--sp-6);
         border-top: 1px solid var(--border-subtle);

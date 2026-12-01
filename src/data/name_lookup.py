@@ -262,19 +262,20 @@ def to_english(name: str, kind: Optional[str] = None) -> str:
 
 
 @lru_cache(maxsize=1)
-def _scan_index() -> Tuple[Dict[str, Tuple[str, str]], Dict[str, List[int]]]:
-    """Glossary scan index: normalized JP -> (kind, English), and first char -> key lengths (longest first)."""
+def _scan_index() -> Tuple[Dict[str, List[Tuple[str, str]]], Dict[str, List[int]]]:
+    """Glossary scan index: normalized JP -> [(kind, English), ...] in priority order (Pokemon first), and
+    first char -> key lengths (longest first)."""
     tables = _tables()
     stop = {normalize(w) for w in _GLOSSARY_STOPLIST}
-    index: Dict[str, Tuple[str, str]] = {}
-    for kind, _label in reversed(_GLOSSARY_LABELS):  # earlier kinds (Pokemon first) win on clashes
+    index: Dict[str, List[Tuple[str, str]]] = {}
+    for kind, _label in _GLOSSARY_LABELS:
         for key, en in tables[kind].items():
             # 1-char keys are noise; 2-char keys only if they contain kanji (地震, 白馬) or are species (パモ).
             if len(key) < 2 or key in stop:
                 continue
             if len(key) == 2 and kind != "pokemon" and not any("一" <= c <= "鿿" for c in key):
                 continue
-            index[key] = (kind, en)
+            index.setdefault(key, []).append((kind, en))
     lengths: Dict[str, set] = {}
     for key in index:
         lengths.setdefault(key[0], set()).add(len(key))
@@ -296,6 +297,13 @@ def _bounded(original: str, start: int, end: int) -> bool:
     return True
 
 
+def _species_spelling(surface: str) -> bool:
+    """Species are written in katakana (or kanji nicknames); hiragana only appears inside a form's
+    parentheses (ランドロス(れいじゅうフォルム)). So hiragana prose (るりり, らった) is not a species name."""
+    stem = surface.split("(")[0].split("（")[0]
+    return not any(_is_hira(c) for c in stem)
+
+
 def find_names(text: str) -> List[Tuple[int, int, str, str, str]]:
     """Longest-match scan of text: list of (start, end, surface, kind, English), in order of appearance."""
     if not isinstance(text, str) or not text:
@@ -313,9 +321,14 @@ def find_names(text: str) -> List[Tuple[int, int, str, str, str]]:
     found, i = [], 0
     while i < len(norm):
         for n in lengths.get(norm[i], ()):
-            hit = index.get(norm[i:i + n])
+            if i + n > len(norm):
+                continue
+            start, end = pos[i], pos[i + n - 1] + 1
+            surface = text[start:end]
+            # Kana folding stays for moves/items/abilities/natures (written either way), not for species
+            hit = next((h for h in index.get(norm[i:i + n], ())
+                        if h[0] != "pokemon" or _species_spelling(surface)), None)
             if hit:
-                start, end = pos[i], pos[i + n - 1] + 1
                 if _bounded(text, start, end):
                     found.append((start, end, text[start:end], hit[0], hit[1]))
                     i += n

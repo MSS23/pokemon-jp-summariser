@@ -23,9 +23,26 @@ python -m venv .venv
 .venv/Scripts/ruff check .
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` on pull requests and
-pushes to `main`. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` on pull requests to `main`
+or `dev` and on pushes to `main` (not `dev`). Markdown, `docs/**`, `LICENSE*` and `.gitignore`-only
+changes skip it, a newer push cancels the running one (concurrency group), and the job times out
+after 8 minutes. `tests/test_ci_workflow.py` pins these settings. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.
 `.pre-commit-config.yaml` is optional local tooling and is not run in CI.
+
+Live scripts (network; not run by pytest or CI, their offline tests are):
+
+- `scripts/smoke_scrape.py`: scrapes the 5 reference articles (`scripts/_reference.py`) through
+  `ArticleScraper.scrape_article` and checks expected Japanese substrings. Imports only
+  `core.scraper`: `core/__init__.py` exports lazily (module `__getattr__`), so it never loads
+  `core.analyzer` / `google.genai`. Keep it lazy. Options `--urls`, `--timeout`. Exit 1 on any failure.
+- `scripts/live_e2e.py`: scrape + text-only `analyze_article`, scored against
+  `tests/fixtures/golden/*.json` by `score_analysis()`. The analyzer is built with
+  `max_overload_retries=0`, so each article is exactly one request; every `generate_content` call is
+  counted (`report["gemini_attempts"]`) and `--budget N` (default 5) caps attempts, not articles.
+  Stops at the first quota / 429 / overload. `--dry-scrape`, `--out report.json`. It is the one place
+  that reads `GEMINI_API_KEY` from the environment (a dev tool, not the app). During the run a
+  `logging.Filter` on every logger and handler, wrapped stdout/stderr and a recursive report scrub
+  replace the key with `***`, including SDK errors the analyzer logs itself.
 
 ## Configuration
 
@@ -40,21 +57,42 @@ pushes to `main`. Lint is ruff only (config in `pyproject.toml`); there is no bl
 ```
 app.py              Routing, process_analysis(), in-memory result cache (_result_cache)
 src/core/
-  scraper.py        ArticleScraper (note.com JSON API, Hatena, liberty-note, HTML fallback)
+  scraper.py        ArticleScraper (note.com JSON API, Hatena, liberty-note, FC2, livedoor, yakkun,
+                    HTML fallback)
+  spread_parser.py  Deterministic spread finder; cross_check_spreads() checks Gemini's spreads
+                    against the article text and sets result["accuracy"] (per-card badges)
+  team_preview.py   preview_team(): team, game and spreads from the article text alone (no Gemini)
   analyzer.py       GeminiVGCAnalyzer (preprocess, Gemini call, image merge, validation)
   prompts.py        Analysis prompt; wrap_article() fences untrusted article text
   schema.py         Pydantic TeamAnalysis response_schema; SPREAD_LIMITS; to_result_dict()
   pokemon_validator.py  Name/form corrections, spread validation (EV or SP)
-src/ui/             components.py, sidebar.py, pages.py, css.py
-src/utils/          config.py, utils.py (SSRF guard, sprites, paste), image_analyzer.py, errors.py
+src/ui/             components.py, sidebar.py, pages.py, css.py, samples.py (quick-fill articles)
+src/utils/          config.py, utils.py (SSRF checks, sprites, paste), safe_fetch.py (pinned fetch),
+                    image_analyzer.py, errors.py
 src/data/translations.py  Japanese to English tables
-tests/              Offline pytest suite (pythonpath = src)
+src/data/name_lookup.py   Official JP -> EN names (PokeAPI data + Showdown forms); prompt glossary
+scripts/            smoke_scrape.py, live_e2e.py, _reference.py (live checks, see Dev commands)
+tests/              Offline pytest suite (pythonpath = src); fixtures/sites (saved articles),
+                    fixtures/golden (expected teams for live_e2e)
 ```
 
 Imports inside `src/` are top-level (`from core.analyzer import ...`, `from utils.config import ...`)
 because pytest and the app put `src/` on the path.
 
 ## Facts that are easy to get wrong
+
+- **Fetch & preview** (`app.fetch_preview`, `core.team_preview.preview_team`) scrapes with
+  `ArticleScraper` only: no Gemini, no API key, and it never touches `analysis_result` (only the
+  Analyze click replaces results). Analyze reuses `st.session_state.scraped_article` when the URL is
+  unchanged. Preview items/abilities come only from labelled fields (持ち物 / 特性 / item / ability,
+  plain or table cells) or `name @ item` set headers in that Pokémon's own section, and only when
+  exactly one value is given; prose near a heading is never used.
+- **Accuracy badges** read `result["accuracy"]` (matched / corrected / missing → "Unverified"); an
+  unknown status never shows as verified. Corrections are listed under Export.
+- **Samples** (`ui/samples.py`) must match `scripts/_reference.py` URLs (a test checks it); the
+  quick-fill callback sets only `st.session_state["article_url"]`.
+- **Share pack** (`ui.components.format_share_text`) is shown only through `st.code`; Discord text
+  backslash-escapes markdown and `<` (blocks `<@id>` mentions) and breaks `@everyone` / `@here`.
 
 - Article text is capped at **50,000 characters** (`Config.MAX_CONTENT_CHARS`) in
   `analyzer._preprocess_content_for_analysis`, the single truncation point for URL and pasted
@@ -69,8 +107,42 @@ because pytest and the app put `src/` on the path.
   restart. No SQLite, no `CacheManager`.
 - Sprites: Showdown animated sprites first, PokeAPI static artwork as fallback. PokeAPI is
   not used for team data.
-- Every outbound fetch (article, redirects, images) goes through the SSRF guard in
-  `src/utils/utils.py`. Keep it that way for any new fetch.
+- Every fetch of a user- or scrape-derived URL (article, note.com API, images, every redirect
+  hop) goes through `utils.safe_fetch.safe_request`. Never call `requests.get/head` or a bare
+  `requests.Session` on such a URL; use `safe_request(..., session=s)` when cookies must persist.
+  What it does:
+  - Resolves the host **once** per hop (`utils.utils.resolve_public_ip`) and rejects the URL if
+    **any** address is blocked: loopback, RFC 1918, link-local (incl. 169.254.169.254), CGNAT,
+    0/8, reserved, multicast, `::1`, `fc00::/7`, `fe80::/10`, and IPv4-mapped/compatible IPv6
+    forms of these. `198.18.0.0/15` is allowed (Clash / sing-box / VPN fake-IP DNS). Non-http(s)
+    schemes, userinfo (`@`) and `\` in the host part are refused.
+  - Pins that IP: `PinnedAdapter` connects to it while the URL, Host header, cookies, TLS SNI and
+    certificate check keep the original hostname (verification stays on). That closes the
+    DNS-rebinding gap of "check, then let requests resolve again". Pools are keyed by IP plus
+    hostname and no proxy is ever used, so nothing re-resolves the name. `safe_request` calls
+    `PinnedAdapter.send` itself, so adapters mounted on a caller's session are never used.
+  - Fails closed: needs `requests>=2.32.4` (import fails if `HTTPAdapter` lacks the pool-key hooks),
+    and every connection pool is checked to be bound to the pinned IP before sending.
+  - Follows redirects by hand (max 5): each hop is re-resolved, re-validated and re-pinned
+    before connecting, and a blocked hop raises `ValueError("Redirect to ... blocked: ...")`.
+    https to http is refused. Once a hop leaves the starting origin (scheme, host, port),
+    `Authorization`, `Proxy-Authorization` and `Cookie` are removed after the session merge,
+    and `Cookie` is rebuilt from the session jar for the new URL.
+  - With `stream=True` the per-call adapter (and owned session) closes when the response closes;
+    on errors it closes at once.
+  - `assert_public_url` (pre-check) and `SAFE_HOOKS`/`block_private_redirects` still exist for
+    compatibility, but nothing in production relies on requests' own redirect following.
+- `scrape_article` sends no HEAD pre-flight (yakkun.com answers HEAD 403 but GET 200). When
+  every strategy fails, the error names the last failure, for example the HTTP status.
+  `validate_url` still exists and retries a 403/405/501 HEAD as a streamed GET.
+- Gemini overload retry (`analyzer._generate_standard`): HTTP 500/503/504 or status
+  `UNAVAILABLE`/`INTERNAL`/`DEADLINE_EXCEEDED` become `APILimitError(error_type="overloaded")`.
+  The text call is retried at most 2 times, waiting `OVERLOAD_BACKOFF` 2s then 6s plus 0-0.5s
+  jitter. A server retry-after can lengthen a wait. Each wait is capped at 20s
+  (`MAX_RETRY_WAIT`) and all waits at 26s total (`RETRY_BUDGET`). Never retried: 429 rate limit
+  and quota errors, auth/permission/service-disabled errors, model-not-found, and image
+  (vision) calls. `GeminiVGCAnalyzer(max_overload_retries=N)` caps the retries per instance
+  (default None = all, which the app uses; `scripts/live_e2e.py` passes 0).
 - Rendered strings must go through `ui.components.esc()` (HTML escaping).
 
 ## Not in this repo any more

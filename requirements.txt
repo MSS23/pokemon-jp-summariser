@@ -2,7 +2,7 @@
 streamlit>=1.50,<2  # width="stretch" needs 1.50+; upper bound stops a surprise major on redeploy
 google-genai>=1.0,<3  # response.parsed + response_schema; tested on 2.34
 pydantic>=2,<3
-requests>=2.31.0
+requests>=2.32.4  # utils/safe_fetch.py pinning needs HTTPAdapter.build_connection_pool_key_attributes
 beautifulsoup4>=4.12.0
 Pillow>=10.0.0
 pandas>=2.0.0

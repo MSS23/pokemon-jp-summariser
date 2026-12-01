@@ -4,7 +4,6 @@ VGC Image Analysis module for Pokemon team analysis from screenshots and team ca
 
 import base64
 import re
-import requests
 from bs4 import BeautifulSoup
 from io import BytesIO
 from PIL import Image
@@ -12,7 +11,7 @@ from typing import Dict, List, Optional, Any
 from urllib.parse import urljoin
 from google.genai import types
 from core.schema import SPREAD_LIMITS
-from .utils import assert_public_url, SAFE_HOOKS
+from .safe_fetch import safe_request
 from .config import EV_STAT_TRANSLATIONS, NATURE_TRANSLATIONS, ABILITY_TRANSLATIONS, MOVE_NAME_TRANSLATIONS
 
 
@@ -23,8 +22,7 @@ def extract_images_from_url(url: str, max_images: int = 10) -> List[Dict[str, An
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
         }
-        assert_public_url(url)
-        response = requests.get(url, headers=headers, timeout=30, hooks=SAFE_HOOKS)
+        response = safe_request("GET", url, headers=headers, timeout=30)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")
@@ -124,12 +122,9 @@ def extract_images_from_url(url: str, max_images: int = 10) -> List[Dict[str, An
                 if skip_small:
                     continue
 
-                # Download and process image (img_url comes from the scraped page: guard it too)
-                try:
-                    assert_public_url(img_url)
-                except ValueError:
-                    continue
-                img_response = requests.get(img_url, headers=headers, timeout=15, hooks=SAFE_HOOKS)
+                # Download and process image (img_url comes from the scraped page: safe_request guards every hop;
+                # a blocked URL raises and the except below skips the image)
+                img_response = safe_request("GET", img_url, headers=headers, timeout=15)
                 if img_response.status_code == 200:
                     # Skip if too small in bytes (likely not a team card)
                     if len(img_response.content) < 5000:  # Less than 5KB

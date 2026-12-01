@@ -12,6 +12,8 @@
 | fc2_champions_ma_abomasnow.html | blog.fc2.com | Champions (Reg M-A) | https://ethnicsake.blog.fc2.com/blog-entry-543.html |
 | yakkun_champions_mc_empoleon.html | yakkun.com (EUC-JP) | Champions (Reg M-C) | https://yakkun.com/bbs/party/n8774 |
 | livedoor_sv_s39.html | blog.livedoor.jp | Scarlet/Violet (Reg I) | http://blog.livedoor.jp/kuru_pokemon/archives/34088491.html |
+| hatenablog_champions_soprano3yuiui.html | hatenablog.com | Champions (Reg M-C, LAIC 2027) | https://soprano3yuiui.hatenablog.com/entry/2026/11/27/191059 |
+| notecom_api_n8175ba307c8d.json | note.com (API v3) | Scarlet/Violet (Terastal Climax) | https://note.com/aoniovgc_2023/n/n8175ba307c8d |
 
 note.com fixtures are the JSON from https://note.com/api/v3/notes/<key>, which is what the scraper reads first.
 Articles are copyright their authors; kept only as test fixtures for the scraper.
