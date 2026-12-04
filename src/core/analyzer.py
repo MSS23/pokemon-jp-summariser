@@ -6,7 +6,7 @@ import re
 import random
 import time
 import logging
-from typing import Dict, Optional, Any, List
+from typing import Dict, Optional, Any, List, Sequence
 from urllib.parse import urlparse
 from google import genai
 from google.genai import errors as genai_errors
@@ -53,6 +53,7 @@ MAX_IMAGE_CALLS = 3
 
 # Overload (503/500/504) retries: waits before attempt 2 and 3. Quota/auth/schema errors are never retried
 # (free tier is ~20 requests/day). Waits honour a server retry-after, capped per wait and in total.
+# After those, each Config fallback model is tried once (text analysis only; vision always uses the primary).
 OVERLOAD_BACKOFF = (2, 6)
 MAX_RETRY_WAIT = 20
 RETRY_BUDGET = 26
@@ -87,16 +88,21 @@ def initialize_gemini_client(api_key: str):
 class GeminiVGCAnalyzer:
     """Pokemon VGC analyzer using Google Gemini AI"""
 
-    def __init__(self, api_key: str = None, max_overload_retries: Optional[int] = None):
+    def __init__(self, api_key: str = None, max_overload_retries: Optional[int] = None,
+                 fallback_models: Optional[Sequence[str]] = None):
         """
         Initialize the analyzer with Gemini configuration
 
         Args:
             api_key: Optional Google Gemini API key. If not provided, will try to get from config.
             max_overload_retries: Cap on overload retries per request (None = all of OVERLOAD_BACKOFF, the app's
-                default; 0 = one request only, as scripts/live_e2e.py uses to keep its request budget exact).
+                default; 0 = no retry, as scripts/live_e2e.py uses to keep its request budget tight).
+            fallback_models: Models tried once each when the primary is still overloaded (None = Config's
+                GEMINI_FALLBACK_MODELS / defaults; () = no fallback).
         """
         self.max_overload_retries = max_overload_retries
+        fallbacks = Config.get_fallback_models() if fallback_models is None else fallback_models
+        self.fallback_models = tuple(dict.fromkeys(fallbacks))  # ordered dedupe: each fallback tried once
         logger.info("Initializing GeminiVGCAnalyzer")
 
         try:
@@ -700,28 +706,51 @@ class GeminiVGCAnalyzer:
         return truncated, len(result) - len(truncated)
     
     def _generate_standard(self, prompt: str, content: str) -> Dict[str, Any]:
-        """One Gemini call (plus up to 2 retries on overload, fewer if max_overload_retries says so), parsed."""
+        """One Gemini call (plus up to 2 retries on overload, fewer if max_overload_retries says so), parsed.
+        If the primary model is still overloaded, each fallback model gets one try with the same prompt."""
         logger.info("Making standard API call to Gemini")
         logger.debug(f"Prompt length: {len(prompt)} chars")
         slept = 0.0
         for delay in (*OVERLOAD_BACKOFF[:getattr(self, "max_overload_retries", None)], None):
             try:
-                response = self.client.models.generate_content(
-                    model=self.model_name, contents=prompt, config=self.generation_config
-                )
-            except Exception as e:
-                err = self._classify_api_error(e)
-                if getattr(err, "error_type", None) == "overloaded" and delay is not None:
-                    wait = min(max(delay + random.uniform(0, 0.5), err.retry_after or 0),
-                               MAX_RETRY_WAIT, RETRY_BUDGET - slept)
-                    if wait > 0:
-                        logger.warning(f"Gemini overloaded, retrying in {wait:.1f}s")
-                        _sleep(wait)
-                        slept += wait
-                        continue
-                raise err from e
-            logger.info("Gemini API call successful")
-            return self._parse_response(response)
+                return self._call_model(self.model_name, prompt)
+            except APILimitError as err:
+                if err.error_type != "overloaded":
+                    raise
+                overloaded = err
+                if delay is None:
+                    break
+                wait = min(max(delay + random.uniform(0, 0.5), err.retry_after or 0),
+                           MAX_RETRY_WAIT, RETRY_BUDGET - slept)
+                if wait <= 0:
+                    break
+                logger.warning(f"Gemini overloaded, retrying in {wait:.1f}s")
+                _sleep(wait)
+                slept += wait
+        for model in getattr(self, "fallback_models", ()):
+            if model == self.model_name:
+                continue
+            logger.warning(f"{self.model_name} still overloaded, trying fallback {model}")
+            try:
+                return self._call_model(model, prompt)
+            except APILimitError as err:
+                if err.error_type not in ("overloaded", "model_not_found"):
+                    raise  # quota, rate limit, auth: same key, so the next model would fail too
+        raise overloaded
+
+    def _call_model(self, model: str, prompt: str) -> Dict[str, Any]:
+        """One generate_content request on `model`, parsed and tagged with the model that answered."""
+        try:
+            response = self.client.models.generate_content(
+                model=model, contents=prompt, config=self.generation_config
+            )
+        except Exception as e:
+            raise self._classify_api_error(e) from e
+        logger.info(f"Gemini API call successful ({model})")
+        result = self._parse_response(response)
+        result["gemini_model"] = model
+        result["gemini_used_fallback"] = model != self.model_name
+        return result
 
     @staticmethod
     def _parse_response(response) -> Dict[str, Any]:

@@ -73,7 +73,7 @@ def test_quota_or_429_stops_the_run(error):
     assert built == [KEY]  # one analyzer, built once
 
 
-def test_persistent_overload_stops_the_run():
+def test_persistent_overload_stops_the_run():  # the analyzer only raises this after every fallback
     analyzer = FakeAnalyzer({REFERENCE_URLS[0]: APILimitError("Gemini is overloaded", error_type="overloaded")})
     code, report, _, _ = _run(analyzer)
     assert code == 1 and report["aborted"] == "overloaded"
@@ -157,6 +157,7 @@ def transport(monkeypatch):
 
     client.models.generate_content = generate
     fake = SimpleNamespace(outcomes=[], sent=sent)
+    monkeypatch.delenv("GEMINI_FALLBACK_MODELS", raising=False)  # the default two fallbacks
     monkeypatch.setattr(analyzer_mod, "initialize_gemini_client", lambda key: client)
     monkeypatch.setattr(analyzer_mod, "_sleep", lambda seconds: None)
     return fake
@@ -182,15 +183,51 @@ def test_key_redacted_on_real_analyzer_error_path(transport, monkeypatch, capsys
                    for t in (lg, *lg.handlers) for f in t.filters)  # filters removed after the run
 
 
-def test_overload_aborts_after_exactly_one_request(transport):
+def _live_run(budget=5):
+    lines = []
+    code, report = live_e2e.run(REFERENCE_URLS, api_key=KEY, dry_scrape=False, budget=budget, scraper=FakeScraper(),
+                                out=lines.append, err=lines.append)
+    return code, report, lines
+
+
+def test_primary_overload_then_fallback_keeps_the_run_going(transport):
+    from tests.test_gemini_errors import OK, _overloaded
+    from utils.config import Config
+    transport.outcomes = [_overloaded(), OK]  # then every request succeeds
+    code, report, lines = _live_run()
+    first = report["articles"][0]
+    assert first["gemini_attempts"] == 2 and first["gemini_used_fallback"] is True  # no primary retry was sent
+    assert first["gemini_model"] == transport.sent[1]["model"] == Config.DEFAULT_FALLBACK_MODELS[0]
+    assert report["aborted"] is None and report["gemini_attempts"] == 5  # budget still caps the run
+    assert [a["status"] for a in report["articles"]][:4] == ["analysed"] * 4
+    assert report["articles"][1]["gemini_used_fallback"] is False and report["articles"][1]["gemini_attempts"] == 1
+    assert [s["url"] for s in report["skipped"]] == REFERENCE_URLS[4:] and code == 0
+    assert lines[-1] == "Gemini requests (attempts): 5"
+
+
+def test_all_models_overloaded_aborts_after_primary_and_fallbacks(transport):
+    from tests.test_gemini_errors import OK, _overloaded
+    transport.outcomes = [_overloaded(), _overloaded(), _overloaded(), OK]
+    code, report, lines = _live_run()
+    assert len(transport.sent) == 3 and report["gemini_attempts"] == 3  # primary once + two fallbacks
+    assert report["aborted"] == "overloaded" and len(report["skipped"]) == 4 and code == 1
+    assert lines[-1] == "Gemini requests (attempts): 3"
+
+
+def test_429_on_first_call_aborts_without_fallback(transport):
+    from tests.test_gemini_errors import OK, _quota
+    transport.outcomes = [_quota(), OK]
+    code, report, _ = _live_run()
+    assert len(transport.sent) == 1 and report["gemini_attempts"] == 1
+    assert report["aborted"] == "quota_exceeded" and len(report["skipped"]) == 4 and code == 1
+
+
+def test_fallback_attempts_count_against_the_budget(transport):
     from tests.test_gemini_errors import OK, _overloaded
     transport.outcomes = [_overloaded(), OK]
-    lines = []
-    code, report = live_e2e.run(REFERENCE_URLS, api_key=KEY, dry_scrape=False, budget=5, scraper=FakeScraper(),
-                                out=lines.append, err=lines.append)
-    assert len(transport.sent) == 1 and report["gemini_attempts"] == 1  # no overload retry was sent
-    assert report["aborted"] == "overloaded" and len(report["skipped"]) == 4 and code == 1
-    assert lines[-1] == "Gemini requests (attempts): 1"
+    code, report, _ = _live_run(budget=1)
+    assert len(transport.sent) == 1 and report["gemini_attempts"] == 1  # the fallback was refused, not sent
+    assert "budget of 1" in report["articles"][0]["error"] and len(report["skipped"]) == 4 and code == 1
 
 
 def test_app_analyzer_keeps_its_overload_retries(transport):

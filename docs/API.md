@@ -25,6 +25,9 @@ result = analyzer.analyze_article_with_images(text, url)  # text, then up to 3 p
 - Gemini overload (HTTP 500/503/504, `UNAVAILABLE`/`INTERNAL`/`DEADLINE_EXCEEDED`) raises
   `APILimitError(error_type="overloaded")` after at most 2 retries of the same request
   (waits about 2s then 6s, honouring a server retry-after, capped at 20s per wait and 26s total).
+  Before giving up, each `analyzer.fallback_models` id (default `Config.get_fallback_models()`) is tried
+  once; quota, 429, auth and invalid-request errors never fall back, and a missing fallback is skipped.
+  `GeminiVGCAnalyzer(fallback_models=())` disables them.
   Image calls are never retried: the first error skips the remaining images and keeps the text result.
 - An empty, blocked, cut-off or unparseable Gemini reply raises `core.analyzer.GeminiError`
   (a `ValueError`). Use `get_user_friendly_api_error_message(err)` for `APILimitError` UI text.
@@ -42,6 +45,7 @@ Built by `core.schema.to_result_dict()` and then validated. Main keys:
 | `full_translation`, `translation_notes`, `content_summary` | Strings |
 | `is_cached_result`, `analysis_timestamp` | Added by the app / analyzer |
 | `truncated_chars` | Characters dropped by the 50,000-char cap; 0 when nothing was cut. Not part of `TeamAnalysis`. |
+| `gemini_model`, `gemini_used_fallback` | Model id that produced the text result, and whether it was an overload fallback. Missing on results cached before this field. |
 
 Each Pokemon: `name`, `ability`, `held_item`, `tera_type` (`"Not specified"` for Champions),
 `nature`, `moves`, `evs` (string), `ev_spread` (dict keyed `HP`, `Attack`, `Defense`,
@@ -69,6 +73,9 @@ Each Pokemon: `name`, `ability`, `held_item`, `tera_type` (`"Not specified"` for
 
 - `Config.get_gemini_model() -> str`: `GEMINI_MODEL` from `.streamlit/secrets.toml`, then
   env, then `Config.DEFAULT_GEMINI_MODEL` (`"gemini-3.8-flash"`).
+- `Config.get_fallback_models() -> tuple`: `GEMINI_FALLBACK_MODELS` (comma-separated) from secrets, then
+  env, then `Config.DEFAULT_FALLBACK_MODELS` (`("gemini-3.5-flash-lite", "gemini-3.6-flash")`).
+  Empty, `off` or `0` gives `()`.
 - `Config.MAX_CONTENT_CHARS = 50_000`: article text cap used by the analyzer.
 - `init_session_state()`: sets Streamlit session defaults (including `user_api_key`).
 

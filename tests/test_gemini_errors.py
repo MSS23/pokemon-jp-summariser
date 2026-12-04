@@ -61,7 +61,7 @@ def test_overload_then_success_retries_once(sleeps):
 
 
 def test_persistent_overload_gives_up_after_three_calls(sleeps):
-    generate, calls = _scripted(_overloaded())
+    generate, calls = _scripted(_overloaded())  # _offline_analyzer has no fallback models
     with pytest.raises(APILimitError) as exc:
         _offline_analyzer(generate).analyze_article(ARTICLE, "https://note.com/u/n/x")
     assert exc.value.error_type == "overloaded"
@@ -69,6 +69,143 @@ def test_persistent_overload_gives_up_after_three_calls(sleeps):
     friendly = get_user_friendly_api_error_message(exc.value)
     assert "note" not in str(exc.value).lower() and "note.com" not in friendly["message"].lower()
     assert "Gemini is overloaded right now" in friendly["message"]
+
+
+# ---------------------------------------------------------------- overload fallback models
+
+FALLBACKS = ("fb-lite", "fb-flash")
+
+
+def _not_found(model="fb-lite"):
+    return genai_errors.ClientError(404, {"error": {
+        "code": 404, "status": "NOT_FOUND", "message": f"models/{model} is not found for API version v1beta, "
+        "or is not supported for generateContent."}})
+
+
+def test_fallback_used_after_primary_retries_are_exhausted(sleeps):
+    generate, calls = _scripted(_overloaded(), _overloaded(), _overloaded(), OK)
+    analyzer = _offline_analyzer(generate, FALLBACKS)
+    result = analyzer.analyze_article(ARTICLE)
+    assert [c["model"] for c in calls] == ["test-model"] * 3 + ["fb-lite"]
+    assert result["gemini_model"] == "fb-lite" and result["gemini_used_fallback"] is True
+    assert result["pokemon_team"][0]["name"] == "Incineroar"
+    assert analyzer.model_name == "test-model" and len(sleeps) == 2  # no wait before the fallback
+
+
+def test_primary_success_is_recorded_as_not_fallback(sleeps):
+    generate, calls = _scripted(OK)
+    result = _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert result["gemini_model"] == "test-model" and result["gemini_used_fallback"] is False
+
+
+def test_all_models_overloaded_gives_friendly_error(sleeps):
+    generate, calls = _scripted(_overloaded())
+    with pytest.raises(APILimitError) as exc:
+        _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert exc.value.error_type == "overloaded" and len(calls) == 3 + len(FALLBACKS)
+    assert "Gemini is overloaded right now" in get_user_friendly_api_error_message(exc.value)["message"]
+
+
+def test_fallback_runs_at_once_when_retries_are_off(sleeps):
+    generate, calls = _scripted(_overloaded(), OK)
+    analyzer = _offline_analyzer(generate, FALLBACKS)
+    analyzer.max_overload_retries = 0
+    assert analyzer.analyze_article(ARTICLE)["gemini_model"] == "fb-lite"
+    assert [c["model"] for c in calls] == ["test-model", "fb-lite"] and sleeps == []
+
+
+@pytest.mark.parametrize("error, error_type", [(_quota(), "quota_exceeded"), (_auth(), "authentication")])
+def test_no_fallback_on_quota_or_auth(sleeps, error, error_type):
+    generate, calls = _scripted(error, OK)
+    with pytest.raises(APILimitError) as exc:
+        _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert exc.value.error_type == error_type and len(calls) == 1
+
+
+def test_no_fallback_on_invalid_request(sleeps):
+    generate, calls = _scripted(genai_errors.ClientError(400, {"error": {
+        "code": 400, "status": "INVALID_ARGUMENT", "message": "Request contains an invalid argument."}}), OK)
+    with pytest.raises(ValueError):
+        _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert len(calls) == 1
+
+
+def test_quota_on_a_fallback_stops_there(sleeps):
+    generate, calls = _scripted(_overloaded(), _overloaded(), _overloaded(), _quota(), OK)
+    with pytest.raises(APILimitError) as exc:
+        _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert exc.value.error_type == "quota_exceeded" and len(calls) == 4  # second fallback never tried
+
+
+def test_missing_fallback_model_is_skipped(sleeps):
+    generate, calls = _scripted(_overloaded(), _overloaded(), _overloaded(), _not_found(), OK)
+    result = _offline_analyzer(generate, FALLBACKS).analyze_article(ARTICLE)
+    assert [c["model"] for c in calls][3:] == ["fb-lite", "fb-flash"] and result["gemini_model"] == "fb-flash"
+
+
+def test_only_fallback_missing_raises_the_overload(sleeps):
+    generate, calls = _scripted(_overloaded(), _overloaded(), _overloaded(), _not_found())
+    with pytest.raises(APILimitError) as exc:
+        _offline_analyzer(generate, ("fb-lite",)).analyze_article(ARTICLE)
+    assert exc.value.error_type == "overloaded" and len(calls) == 4
+
+
+def test_fallback_equal_to_primary_is_skipped(sleeps):
+    generate, calls = _scripted(_overloaded(), _overloaded(), _overloaded(), OK)
+    result = _offline_analyzer(generate, ("test-model", "fb-flash")).analyze_article(ARTICLE)
+    assert [c["model"] for c in calls] == ["test-model"] * 3 + ["fb-flash"] and result["gemini_used_fallback"]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (None, None), ("", ()), ("off", ()), (" OFF ", ()), ("0", ()),
+    ("gemini-a", ("gemini-a",)), (" gemini-a , gemini-b ,", ("gemini-a", "gemini-b")),
+    ("gemini-b,gemini-a, gemini-b,gemini-a", ("gemini-b", "gemini-a")),
+])
+def test_fallback_models_config(monkeypatch, raw, expected):
+    from utils.config import Config
+    if raw is None:
+        monkeypatch.delenv("GEMINI_FALLBACK_MODELS", raising=False)
+        expected = Config.DEFAULT_FALLBACK_MODELS
+    else:
+        monkeypatch.setenv("GEMINI_FALLBACK_MODELS", raw)
+    assert Config.get_fallback_models() == expected
+
+
+def test_default_fallbacks_are_documented_stable_models():
+    from utils.config import Config
+    assert Config.DEFAULT_FALLBACK_MODELS == ("gemini-3.5-flash-lite", "gemini-3.6-flash")
+
+
+def test_constructor_fallbacks_override_config(monkeypatch):
+    monkeypatch.setattr(analyzer_mod, "initialize_gemini_client", lambda key: None)
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-a,gemini-b")
+    assert analyzer_mod.GeminiVGCAnalyzer("k").fallback_models == ("gemini-a", "gemini-b")
+    assert analyzer_mod.GeminiVGCAnalyzer("k", fallback_models=[]).fallback_models == ()
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "off")
+    assert analyzer_mod.GeminiVGCAnalyzer("k").fallback_models == ()
+
+
+def test_duplicate_fallbacks_are_tried_once(monkeypatch, sleeps):
+    generate, calls = _scripted(_overloaded())
+    monkeypatch.setattr(analyzer_mod, "initialize_gemini_client",
+                        lambda key: SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    analyzer = analyzer_mod.GeminiVGCAnalyzer("k", max_overload_retries=0, fallback_models=["fb-a", "fb-b", "fb-a"])
+    assert analyzer.fallback_models == ("fb-a", "fb-b")
+    with pytest.raises(APILimitError):
+        analyzer.analyze_article(ARTICLE)
+    assert [c["model"] for c in calls] == [analyzer.model_name, "fb-a", "fb-b"]
+
+
+def test_env_off_keeps_three_call_give_up(monkeypatch, sleeps):
+    generate = _scripted(_overloaded())[0]
+    sent = []
+    monkeypatch.setattr(analyzer_mod, "initialize_gemini_client",
+                        lambda key: SimpleNamespace(models=SimpleNamespace(
+                            generate_content=lambda **kw: sent.append(kw) or generate(**kw))))
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "off")
+    with pytest.raises(APILimitError):
+        analyzer_mod.GeminiVGCAnalyzer("k").analyze_article(ARTICLE)
+    assert len(sent) == 3
 
 
 def test_retry_after_is_honoured_and_capped(sleeps):

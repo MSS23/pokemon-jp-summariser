@@ -2,13 +2,16 @@
 """Quota-aware live end-to-end run: scrape each reference article, analyse it with Gemini, score it against
 tests/fixtures/golden/*.json.
 
-Each article costs exactly one Gemini request: GeminiVGCAnalyzer.analyze_article (text only, never
+Each article normally costs one Gemini request: GeminiVGCAnalyzer.analyze_article (text only, never
 analyze_article_with_images) calls _generate_standard once, and the analyzer is built with
-max_overload_retries=0, so no overload retry is sent (src/core/analyzer.py). Every generate_content request is
-counted, and --budget caps those attempts, not articles.
+max_overload_retries=0, so the primary model is never retried. If the primary is overloaded (503), each fallback
+model (Config.DEFAULT_FALLBACK_MODELS or GEMINI_FALLBACK_MODELS) is tried once, so one article can cost up to
+1 + the number of fallbacks. Every generate_content request, fallbacks included, is counted, and --budget caps
+those attempts, not articles. Each analysed article reports its attempts and the model that answered.
 
-The run stops at the first quota/rate-limit error (APILimitError "quota_exceeded" / "rate_limit", or any 429)
-and at the first overload, then prints what was done and what was skipped.
+The run stops at the first quota/rate-limit error (APILimitError "quota_exceeded" / "rate_limit", or any 429;
+the analyzer never falls back on those), and when an article is still overloaded after every fallback, then
+prints what was done and what was skipped.
 
 The key is read from GEMINI_API_KEY only. For the run, every log record, every stdout/stderr write and the
 report are scrubbed of it, including SDK errors the analyzer logs itself.
@@ -108,7 +111,8 @@ def load_golden(url: str):
 def stop_reason(exc: Exception):
     """Why this error must end the whole run, or None to carry on with the next article."""
     kind = getattr(exc, "error_type", None)
-    if kind in ("quota_exceeded", "rate_limit", "overloaded"):  # overload retries are off: the first one stops
+    # "overloaded" only reaches here once the primary and every fallback model were overloaded: Google is down
+    if kind in ("quota_exceeded", "rate_limit", "overloaded"):
         return kind
     text = f"{exc} {exc.__cause__ or ''}"
     if re.search(r"\b429\b|RESOURCE_EXHAUSTED", text):
@@ -200,7 +204,8 @@ def make_analyzer(api_key: str):
     from core.analyzer import GeminiVGCAnalyzer  # lazy: needs google.genai, which --dry-scrape never loads
     if _active:
         install_filters(_active)  # loggers / handlers that importing the analyzer (and streamlit) just created
-    return GeminiVGCAnalyzer(api_key, max_overload_retries=0)  # one request per article, never a retry
+    # No primary retry; fallbacks stay on (each one is a counted request)
+    return GeminiVGCAnalyzer(api_key, max_overload_retries=0)
 
 
 def count_attempts(analyzer, report: dict, budget: int) -> None:
@@ -260,12 +265,14 @@ def _run(urls, api_key, dry_scrape, budget, scraper, analyzer_factory, out):
             entry["status"] = "skipped"
             report["skipped"].append({"url": url, "reason": f"budget of {budget} Gemini requests used"})
             continue
+        before = report["gemini_attempts"]
         try:
             if analyzer is None:
                 analyzer = analyzer_factory(api_key)
                 count_attempts(analyzer, report, budget)
             result = analyzer.analyze_article(text, url)
         except Exception as e:
+            entry["gemini_attempts"] = report["gemini_attempts"] - before
             failed = True
             entry.update(status="gemini_failed", error=f"{type(e).__name__}: {e}")
             out(f"GEMINI FAIL  {url}  {entry['error']}")
@@ -275,13 +282,16 @@ def _run(urls, api_key, dry_scrape, budget, scraper, analyzer_factory, out):
                 out(f"ABORT: {reason}. No more Gemini requests this run.")
             continue
         golden = load_golden(url)
-        entry["status"] = "analysed"
+        entry.update(status="analysed", gemini_attempts=report["gemini_attempts"] - before,
+                     gemini_model=result.get("gemini_model"),
+                     gemini_used_fallback=bool(result.get("gemini_used_fallback")))
         entry["pokemon"] = [m.get("name") for m in result.get("pokemon_team") or []]
+        model = f"{entry['gemini_model']}{' (fallback)' if entry['gemini_used_fallback'] else ''}"
         if golden:
             entry["score"] = score_analysis(result, golden)
-            out(f"analysed  score {entry['score']['score']:.2f}  {url}")
+            out(f"analysed  score {entry['score']['score']:.2f}  {model}  {url}")
         else:
-            out(f"analysed  (no golden file)  {url}")
+            out(f"analysed  (no golden file)  {model}  {url}")
 
     done = [a["url"] for a in report["articles"] if a.get("status") in ("analysed", "scraped")]
     out(f"done {len(done)}: {', '.join(done) or '-'}")
@@ -294,7 +304,8 @@ def main(argv=None, scraper=None, analyzer_factory=make_analyzer) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--urls", nargs="+", default=REFERENCE_URLS, help="URLs to run (default: the reference set)")
     parser.add_argument("--dry-scrape", action="store_true", help="scrape and preview only: no Gemini, no key")
-    parser.add_argument("--budget", type=int, default=5, help="max Gemini requests (default 5, one per article)")
+    parser.add_argument("--budget", type=int, default=5, help="max Gemini requests, fallback attempts included (default 5: one per article when the "
+                             "primary model answers)")
     parser.add_argument("--out", type=Path, help="write a JSON report here (never contains the key)")
     args = parser.parse_args(argv)
     utf8_stdio()

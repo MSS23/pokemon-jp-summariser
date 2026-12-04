@@ -37,6 +37,14 @@ def get_truncated_chars(result: Dict[str, Any]) -> int:
     return 0
 
 
+def format_model_note(result: Dict[str, Any]) -> str:
+    """Plain text naming the Gemini model behind a result, or "" for results that predate the field."""
+    model = result.get("gemini_model")
+    if not model:
+        return ""
+    return f"Translated with {model}" + (" (fallback)" if result.get("gemini_used_fallback") else "")
+
+
 def render_truncation_notice(result: Dict[str, Any]) -> None:
     """Calm notice when a long article was cut to the analysis cap (renders nothing otherwise)."""
     cut = get_truncated_chars(result)
@@ -460,6 +468,8 @@ def render_article_summary(analysis_result: Dict[str, Any]):
 
     tournament_html = f"<span>Tournament: <strong>{esc(tournament_context)}</strong></span>" if tournament_context != "Not specified" else ""
     game_html = f"<span>Game: <strong>{esc(game)}</strong></span>" if game and game != "Not specified" else ""
+    model_note = format_model_note(analysis_result)
+    model_html = f"<span>{esc(model_note)}</span>" if model_note else ""
     st.markdown(
         f"""
         <div class="summary-card">
@@ -469,6 +479,7 @@ def render_article_summary(analysis_result: Dict[str, Any]):
                 <span>Regulation: <strong>{esc(regulation)}</strong></span>
                 {game_html}
                 {tournament_html}
+                {model_html}
             </div>
         </div>
         """,

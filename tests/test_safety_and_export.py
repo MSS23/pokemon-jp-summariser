@@ -95,13 +95,16 @@ def test_pokepaste_is_showdown_importable():
     assert "EVs: 4 HP / 252 SpA / 252 Spe\nTimid Nature" in paste
 
 
-def _offline_analyzer(generate):
-    """Analyzer with a fake Gemini client; no key or network needed."""
+def _offline_analyzer(generate, fallback_models=()):
+    """Analyzer with a fake Gemini client; no key or network needed. App-default overload retries, and no
+    fallback models unless a test passes some."""
     from core.scraper import ArticleScraper
     from core.pokemon_validator import PokemonValidator
     analyzer = GeminiVGCAnalyzer.__new__(GeminiVGCAnalyzer)
     analyzer.client = SimpleNamespace(models=SimpleNamespace(generate_content=generate))
     analyzer.model_name = "test-model"
+    analyzer.max_overload_retries = None
+    analyzer.fallback_models = tuple(fallback_models)
     analyzer.generation_config = None
     analyzer.scraper = ArticleScraper()
     analyzer.pokemon_validator = PokemonValidator()

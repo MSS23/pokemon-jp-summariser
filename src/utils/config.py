@@ -42,6 +42,9 @@ class Config:
     GOOGLE_API_KEY = None
     # Override with GEMINI_MODEL (env var or Streamlit secret). 2.5 Flash reroutes to 3.5 Flash-Lite on 2026-12-01.
     DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+    # Tried once each, in order, when the primary model is still overloaded (503) after its retries. Stable text
+    # models from https://ai.google.dev/gemini-api/docs/models. Override with GEMINI_FALLBACK_MODELS.
+    DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")
 
     # Article text cap shared by the analyzer (which cuts and reports truncated_chars) and the scraper's
     # truncation helper. 50k chars is far below Gemini 3.8 Flash's context; it only stops abusive pages.
@@ -78,3 +81,21 @@ class Config:
         except Exception:  # no secrets.toml
             model = None
         return model or os.getenv("GEMINI_MODEL") or cls.DEFAULT_GEMINI_MODEL
+
+    @classmethod
+    def get_fallback_models(cls) -> tuple:
+        """Overload fallback model ids: GEMINI_FALLBACK_MODELS (comma-separated) from Streamlit secrets or env,
+        else the defaults. Empty, "off" or "0" turns fallbacks off."""
+        try:
+            raw = st.secrets.get("GEMINI_FALLBACK_MODELS")
+        except Exception:  # no secrets.toml
+            raw = None
+        if raw is None:
+            raw = os.getenv("GEMINI_FALLBACK_MODELS")
+        if raw is None:
+            return cls.DEFAULT_FALLBACK_MODELS
+        if isinstance(raw, (list, tuple)):  # a TOML array in secrets.toml
+            raw = ",".join(map(str, raw))
+        if raw.strip().lower() in ("", "off", "0"):
+            return ()
+        return tuple(dict.fromkeys(m.strip() for m in raw.split(",") if m.strip()))  # ordered, no repeats

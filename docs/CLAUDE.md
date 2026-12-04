@@ -37,9 +37,12 @@ Live scripts (network; not run by pytest or CI, their offline tests are):
   `core.analyzer` / `google.genai`. Keep it lazy. Options `--urls`, `--timeout`. Exit 1 on any failure.
 - `scripts/live_e2e.py`: scrape + text-only `analyze_article`, scored against
   `tests/fixtures/golden/*.json` by `score_analysis()`. The analyzer is built with
-  `max_overload_retries=0`, so each article is exactly one request; every `generate_content` call is
-  counted (`report["gemini_attempts"]`) and `--budget N` (default 5) caps attempts, not articles.
-  Stops at the first quota / 429 / overload. `--dry-scrape`, `--out report.json`. It is the one place
+  `max_overload_retries=0` (no primary retry) but keeps the overload fallbacks, so an article is one
+  request, or up to 3 when the primary is overloaded. Every `generate_content` call, fallbacks
+  included, is counted (`report["gemini_attempts"]`, plus per article with `gemini_model` /
+  `gemini_used_fallback`) and `--budget N` (default 5) caps attempts, not articles. Stops at the
+  first quota / 429 (never a fallback), or when an article is still overloaded after every
+  fallback. `--dry-scrape`, `--out report.json`. It is the one place
   that reads `GEMINI_API_KEY` from the environment (a dev tool, not the app). During the run a
   `logging.Filter` on every logger and handler, wrapped stdout/stderr and a recursive report scrub
   replace the key with `***`, including SDK errors the analyzer logs itself.
@@ -51,6 +54,11 @@ Live scripts (network; not run by pytest or CI, their offline tests are):
 - **`GEMINI_MODEL`** (optional): env var or `.streamlit/secrets.toml`. Default
   `gemini-3.8-flash` (`Config.DEFAULT_GEMINI_MODEL`, read via `Config.get_gemini_model()`).
   Do not send `temperature` / `top_p` / `top_k`; newer Gemini models reject them.
+- **`GEMINI_FALLBACK_MODELS`** (optional): env var or `.streamlit/secrets.toml`, comma-separated.
+  Default `gemini-3.5-flash-lite,gemini-3.6-flash` (`Config.DEFAULT_FALLBACK_MODELS`, read via
+  `Config.get_fallback_models()`). Empty, `off` or `0` disables fallbacks. Only use stable text
+  model ids from https://ai.google.dev/gemini-api/docs/models (no `-latest` aliases, image/TTS/Live/Gemma, or ids
+  missing from that page).
 
 ## Layout
 
@@ -143,6 +151,14 @@ because pytest and the app put `src/` on the path.
   and quota errors, auth/permission/service-disabled errors, model-not-found, and image
   (vision) calls. `GeminiVGCAnalyzer(max_overload_retries=N)` caps the retries per instance
   (default None = all, which the app uses; `scripts/live_e2e.py` passes 0).
+- Overload fallback (same function): when the primary is still overloaded after its retries,
+  each `fallback_models` id is tried once with the same prompt and schema, no wait, no retry.
+  Overload or model-not-found on a fallback moves to the next one; quota / 429 / auth /
+  invalid-request raise at once. All overloaded raises the usual `overloaded` error.
+  `self.model_name` never changes, so vision stays on the primary. The result records
+  `gemini_model` and `gemini_used_fallback`; `ui.components.format_model_note()` shows them under
+  the summary (hidden for older cached results). `GeminiVGCAnalyzer(fallback_models=())`
+  disables them per instance (tests' `_offline_analyzer` defaults to none).
 - Rendered strings must go through `ui.components.esc()` (HTML escaping).
 
 ## Not in this repo any more

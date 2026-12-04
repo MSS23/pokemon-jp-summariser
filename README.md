@@ -32,6 +32,7 @@ The app only uses the key pasted into the sidebar, and keeps it in the session. 
 |---|---|---|---|
 | Gemini API key | Sidebar (per user) | none | Required. Each user brings their own. |
 | `GEMINI_MODEL` | env var or `.streamlit/secrets.toml` | `gemini-3.8-flash` | Model used for text and image analysis. Change it here when Google retires a model. The app sends no `temperature`/`top_p`/`top_k` (newer Gemini models reject them). |
+| `GEMINI_FALLBACK_MODELS` | env var or `.streamlit/secrets.toml` | `gemini-3.5-flash-lite,gemini-3.6-flash` | Comma-separated models tried once each, in order, when the main model is still overloaded (503) after its retries. Text analysis only; quota, 429 and key errors never fall back. Set it to empty, `off` or `0` to disable. Use stable text model ids from the [official models page](https://ai.google.dev/gemini-api/docs/models). The summary notes which model translated the article. |
 
 ## Hosting
 
@@ -56,17 +57,17 @@ To deploy your own copy to Streamlit Community Cloud, point a new app at this re
 .venv/Scripts/ruff check .
 ```
 
-Tests are offline (200+ cases). Suites: site scrapers (real Japanese articles saved under `tests/fixtures/sites`), safe fetch / SSRF guard, spread parser, name lookup, Gemini error handling and overload retry, Showdown paste export and Champions Stat Points, the UI pages, the CI workflow, and the two scripts below. GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on pull requests to `main` or `dev` and on pushes to `main`. Changes that only touch Markdown, `docs/`, `LICENSE*` or `.gitignore` skip CI, and a newer push cancels the older run.
+Tests are offline (200+ cases). Suites: site scrapers (real Japanese articles saved under `tests/fixtures/sites`), safe fetch / SSRF guard, spread parser, name lookup, Gemini error handling, overload retry and fallback models, Showdown paste export and Champions Stat Points, the UI pages, the CI workflow, and the two scripts below. GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on pull requests to `main` or `dev` and on pushes to `main`. Changes that only touch Markdown, `docs/`, `LICENSE*` or `.gitignore` skip CI, and a newer push cancels the older run.
 
 Live checks (they use the network, so they are not part of pytest):
 
 ```bash
 python scripts/smoke_scrape.py                 # scrape the 5 reference articles, PASS/FAIL per URL, no API key
 python scripts/live_e2e.py --dry-scrape        # same articles, scrape + preview only
-GEMINI_API_KEY=... python scripts/live_e2e.py --budget 5 --out report.json   # at most 5 Gemini requests
+GEMINI_API_KEY=... python scripts/live_e2e.py --budget 5 --out report.json   # at most 5 Gemini requests, fallbacks included
 ```
 
-`live_e2e.py` scores each result against `tests/fixtures/golden/*.json`. It sends exactly one Gemini request per article (overload retries are off for the run), `--budget` caps the requests actually sent, and it stops at the first quota, rate-limit (429) or overload error. The key is scrubbed from all logs, stdout/stderr and the report.
+`live_e2e.py` scores each result against `tests/fixtures/golden/*.json`. It sends one Gemini request per article (the main model is never retried during the run). If that request is overloaded, it tries each fallback model once, so an article can cost up to 3 requests. `--budget` caps every request actually sent, fallbacks included. The report lists each article's attempts and the model that answered. The run stops at the first quota or rate-limit (429) error, which never falls back, or when an article is still overloaded after every fallback. The key is scrubbed from all logs, stdout/stderr and the report.
 
 ## Docs
 

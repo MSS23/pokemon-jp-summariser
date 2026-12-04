@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from ui.components import get_truncated_chars, uses_stat_points
+from ui.components import format_model_note, get_truncated_chars, uses_stat_points
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
@@ -124,6 +124,23 @@ def test_theme_tokens_follow_session_theme(theme):
 ])
 def test_get_truncated_chars(result, expected):
     assert get_truncated_chars(result) == expected
+
+
+@pytest.mark.parametrize("result,expected", [
+    ({}, ""), ({"gemini_model": None}, ""),  # cached results from before the field: no note
+    ({"gemini_model": "gemini-3.8-flash", "gemini_used_fallback": False}, "Translated with gemini-3.8-flash"),
+    ({"gemini_model": "gemini-3.5-flash-lite", "gemini_used_fallback": True},
+     "Translated with gemini-3.5-flash-lite (fallback)"),
+])
+def test_format_model_note(result, expected):
+    assert format_model_note(result) == expected
+
+
+def test_model_note_rendered_escaped_and_hidden_when_missing():
+    md = _markdown(_run(user_api_key="k", analysis_result={**CHAMPIONS_RESULT, "gemini_model": "<b>m</b>",
+                                                           "gemini_used_fallback": True}))
+    assert "Translated with &lt;b&gt;m&lt;/b&gt; (fallback)" in md and "<b>m</b>" not in md
+    assert "Translated with" not in _markdown(_run(user_api_key="k", analysis_result=CHAMPIONS_RESULT))
 
 
 def test_uses_stat_points_falls_back_to_game():

@@ -35,8 +35,9 @@ src/data/
   name_lookup.py    Official JP -> EN names (PokeAPI + Showdown forms), prompt name glossary
 scripts/
   smoke_scrape.py   Live scrape check of the reference articles (no Gemini, no key)
-  live_e2e.py       Live scrape + one Gemini call per article, scored against golden files;
-                    stops on quota / 429 / persistent overload
+  live_e2e.py       Live scrape + one Gemini call per article (plus fallbacks on overload, all
+                    counted in --budget), scored against golden files; stops on quota / 429, or
+                    when the primary and every fallback are overloaded
   _reference.py     Shared reference URLs + expected substrings, key-free scraper loader
 tests/              Offline pytest suite; fixtures/sites (saved articles), fixtures/golden
 .github/workflows/ci.yml  ruff + pytest on PRs to main/dev and pushes to main (doc-only skipped)
@@ -93,6 +94,15 @@ Cards, stat bars, validation and the paste all follow `stat_system`.
 `Config.get_gemini_model()` returns `GEMINI_MODEL` from `.streamlit/secrets.toml`, then the
 `GEMINI_MODEL` env var, then the default `gemini-3.8-flash`. Text and image calls use the
 same model.
+
+If the text call is still overloaded (503) after its two retries, `_generate_standard` tries
+each fallback model once with the same prompt and schema: by default `gemini-3.5-flash-lite`,
+then `gemini-3.6-flash`, both stable text models on the official models page
+(https://ai.google.dev/gemini-api/docs/models). `Config.get_fallback_models()` reads `GEMINI_FALLBACK_MODELS`
+(comma-separated; empty, `off` or `0` disables) from secrets, then env. Quota, 429, auth and
+invalid-request errors never fall back; a fallback the key cannot see (model-not-found) is
+skipped. Image calls never fall back. The result records `gemini_model` and
+`gemini_used_fallback`, and the summary shows "Translated with ... (fallback)".
 
 ## API key (BYOK)
 
