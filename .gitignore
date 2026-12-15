@@ -104,3 +104,6 @@ feedback_*.txt
 
 # Local virtualenv
 .venv/
+
+# Local gate screenshots (scripts/check.ps1)
+gate-artifacts/

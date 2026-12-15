@@ -40,7 +40,8 @@ scripts/
                     when the primary and every fallback are overloaded
   _reference.py     Shared reference URLs + expected substrings, key-free scraper loader
 tests/              Offline pytest suite; fixtures/sites (saved articles), fixtures/golden
-.github/workflows/ci.yml  ruff + pytest on PRs to main/dev and pushes to main (doc-only skipped)
+.github/workflows/ci.yml  ruff + pytest, manual runs only (workflow_dispatch)
+scripts/check.ps1         local gate: ruff, pytest, compile/import, browser smoke (gate_smoke.py)
 ```
 
 ## Analysis flow

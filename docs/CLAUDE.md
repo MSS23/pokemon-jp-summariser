@@ -23,10 +23,11 @@ python -m venv .venv
 .venv/Scripts/ruff check .
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` on pull requests to `main`
-or `dev` and on pushes to `main` (not `dev`). Markdown, `docs/**`, `LICENSE*` and `.gitignore`-only
-changes skip it, a newer push cancels the running one (concurrency group), and the job times out
-after 8 minutes. `tests/test_ci_workflow.py` pins these settings. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.
+Before merging, run the local gate (`scripts/check.ps1`, see `AGENTS.md` "Local gate"). It runs ruff,
+pytest, a compile/import check and a browser smoke (`scripts/gate_smoke.py`).
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` only when started by hand
+(`workflow_dispatch`). A newer run cancels the running one on the same ref (concurrency group), and
+the job times out after 8 minutes. `tests/test_ci_workflow.py` pins these settings. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.
 `.pre-commit-config.yaml` is optional local tooling and is not run in CI.
 
 Live scripts (network; not run by pytest or CI, their offline tests are):

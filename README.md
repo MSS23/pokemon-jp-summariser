@@ -57,7 +57,9 @@ To deploy your own copy to Streamlit Community Cloud, point a new app at this re
 .venv/Scripts/ruff check .
 ```
 
-Tests are offline (200+ cases). Suites: site scrapers (real Japanese articles saved under `tests/fixtures/sites`), safe fetch / SSRF guard, spread parser, name lookup, Gemini error handling, overload retry and fallback models, Showdown paste export and Champions Stat Points, the UI pages, the CI workflow, and the two scripts below. GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest on pull requests to `main` or `dev` and on pushes to `main`. Changes that only touch Markdown, `docs/`, `LICENSE*` or `.gitignore` skip CI, and a newer push cancels the older run.
+Tests are offline (200+ cases). Suites: site scrapers (real Japanese articles saved under `tests/fixtures/sites`), safe fetch / SSRF guard, spread parser, name lookup, Gemini error handling, overload retry and fallback models, Showdown paste export and Champions Stat Points, the UI pages, the CI workflow, and the two scripts below.
+
+**Local gate** before merging to `dev`: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1` (see [AGENTS.md](AGENTS.md#local-gate)). GitHub Actions (`.github/workflows/ci.yml`) runs ruff and pytest only when started by hand.
 
 Live checks (they use the network, so they are not part of pytest):
 
@@ -71,6 +73,7 @@ GEMINI_API_KEY=... python scripts/live_e2e.py --budget 5 --out report.json   # a
 
 ## Docs
 
+- `AGENTS.md`: the local gate and how changes reach `dev` and production.
 - `docs/ARCHITECTURE.md`: layout, analysis flow, cache, security.
 - `docs/CLAUDE.md`: notes for coding agents.
 - `docs/REVIEW-2026-10-10.md`: dated review, kept as a record.

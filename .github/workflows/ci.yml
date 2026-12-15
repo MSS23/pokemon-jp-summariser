@@ -1,13 +1,8 @@
+# Manual only (15 Dec 2026): checks run locally via the local gate. See AGENTS.md ## Local gate.
 name: CI
 
-# Doc-only changes skip CI, dev pushes are covered by their PR, and a newer push cancels the older run.
 on:
-  pull_request:
-    branches: [main, dev]
-    paths-ignore: ["**/*.md", "docs/**", "LICENSE*", ".gitignore"]
-  push:
-    branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "LICENSE*", ".gitignore"]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
