@@ -25,7 +25,8 @@ python -m venv .venv
 
 Before merging, run the local gate (`scripts/check.ps1`, see `AGENTS.md` "Local gate"). It runs ruff,
 pytest, a compile/import check and a browser smoke (`scripts/gate_smoke.py`), one gate at a time per PC
-(`scripts/with-heavy-lock.mjs`, a copy of the fleet-ops template: do not edit it here).
+(`scripts/with-heavy-lock.mjs`, from the fleet-ops template. Its direct path, used without fleet-ops, differs:
+it passes arguments verbatim without a shell. Keep that when re-copying; `tests/test_heavy_lock_shim.py` checks it).
 To drive a feature in a browser and keep proof, use `.cursor/skills/verify-pokemon-jp-summariser/SKILL.md`. It reuses
 `start_server`, `open_screen`, `screenshot` and `SCREENS` from `gate_smoke.py`.
 CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` only when started by hand
