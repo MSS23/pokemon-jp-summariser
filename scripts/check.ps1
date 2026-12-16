@@ -3,6 +3,15 @@
 # No type-check step: the repo has no mypy config.
 # No production build step: Streamlit has none, hosts run app.py from source. The two "build equivalent" steps
 # (byte-compile, then import the app modules) stand in for it, and the smoke runs the server in production-like mode.
+param([switch]$Locked)  # internal: set on the re-run below, so it cannot loop when fleet-ops is absent
+
+# One heavy check at a time on this PC: re-run under the machine-wide lock.
+# Without fleet-ops the shim runs the gate directly; without node there is no lock.
+if (-not $Locked -and $env:FLEET_HEAVY_LOCK_HELD -ne '1' -and (Get-Command node -ErrorAction SilentlyContinue)) {
+    node "$PSScriptRoot/with-heavy-lock.mjs" powershell -NoProfile -ExecutionPolicy Bypass -File "$PSCommandPath" -Locked
+    exit $LASTEXITCODE
+}
+
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $python = 'python'
@@ -24,7 +33,7 @@ $steps = @(
     @{ Name = 'smoke';   Args = @('scripts/gate_smoke.py') }
 )
 
-$code = 0
+$code = 1  # stays 1 if a step cannot start: PowerShell then leaves the try block without setting it
 try {
     foreach ($step in $steps) {
         Write-Host "== $($step.Name)"

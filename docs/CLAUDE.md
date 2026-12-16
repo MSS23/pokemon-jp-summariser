@@ -24,7 +24,10 @@ python -m venv .venv
 ```
 
 Before merging, run the local gate (`scripts/check.ps1`, see `AGENTS.md` "Local gate"). It runs ruff,
-pytest, a compile/import check and a browser smoke (`scripts/gate_smoke.py`).
+pytest, a compile/import check and a browser smoke (`scripts/gate_smoke.py`), one gate at a time per PC
+(`scripts/with-heavy-lock.mjs`, a copy of the fleet-ops template: do not edit it here).
+To drive a feature in a browser and keep proof, use `.cursor/skills/verify-pokemon-jp-summariser/SKILL.md`. It reuses
+`start_server`, `open_screen`, `screenshot` and `SCREENS` from `gate_smoke.py`.
 CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest -q` only when started by hand
 (`workflow_dispatch`). A newer run cancels the running one on the same ref (concurrency group), and
 the job times out after 8 minutes. `tests/test_ci_workflow.py` pins these settings. Lint is ruff only (config in `pyproject.toml`); there is no black or flake8.

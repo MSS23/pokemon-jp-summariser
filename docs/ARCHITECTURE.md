@@ -42,6 +42,8 @@ scripts/
 tests/              Offline pytest suite; fixtures/sites (saved articles), fixtures/golden
 .github/workflows/ci.yml  ruff + pytest, manual runs only (workflow_dispatch)
 scripts/check.ps1         local gate: ruff, pytest, compile/import, browser smoke (gate_smoke.py)
+scripts/with-heavy-lock.mjs  runs the gate under the PC-wide heavy lock (fleet-ops), or directly without it
+.cursor/skills/verify-pokemon-jp-summariser/  drives the app in a browser per feature and keeps proof
 ```
 
 ## Analysis flow

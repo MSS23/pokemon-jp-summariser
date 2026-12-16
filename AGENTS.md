@@ -19,6 +19,11 @@ It uses `.venv` if there is one, otherwise `python` on PATH. It needs `requireme
 with its Chromium: `pip install playwright`, then `python -m playwright install chromium`.
 No API key is needed, and the gate removes any Gemini key from its own environment.
 
+The gate runs under this PC's heavy lock (`scripts/with-heavy-lock.mjs`). If another repo's check is running it prints
+`[heavy-lock] waiting` and starts when that ends. Without fleet-ops or node it runs directly.
+
+To prove a feature as a user would see it, with screenshots, follow `.cursor/skills/verify-pokemon-jp-summariser/SKILL.md`.
+
 1. Run the gate until it prints `GATE GREEN`.
 2. Have a different model review the diff.
 3. Squash to one commit, then merge and push to `dev`.

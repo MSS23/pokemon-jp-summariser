@@ -23,6 +23,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "gate-artifacts" / "screenshots"
+FIRST_LOAD_MS = 120_000  # the first visit imports the whole app: 35 s was seen on a busy PC, later visits take under 1 s
 VIEWPORTS = [(1280, 800), (390, 844)]
 SCREENS = [  # file name, sidebar option, text that only this page shows
     ("home", "Analysis Home", "Add your Gemini API key to start"),
@@ -57,7 +58,7 @@ def open_screen(page, option: str, heading: str, phone: bool) -> None:
     sidebar = page.get_by_test_id("stSidebar")
     expand = page.get_by_test_id("stExpandSidebarButton")
     main = page.get_by_test_id("stMain")
-    expect(main.locator("h1").first).to_be_visible(timeout=30_000)
+    expect(main.locator("h1").first).to_be_visible(timeout=FIRST_LOAD_MS)
     if phone:  # Streamlit collapses the sidebar shortly after load on narrow screens
         expect(expand).to_be_visible(timeout=30_000)
     if option != SCREENS[0][1]:  # the first option is the default page
@@ -100,15 +101,20 @@ def run(url: str) -> None:
         browser.close()
 
 
+def start_server(port: int, log, cwd: Path = ROOT, extra: tuple = (), **popen) -> subprocess.Popen:
+    """Start the app on 127.0.0.1:port without any Gemini key. Also used by .cursor/skills/verify-pokemon-jp-summariser."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
+    return subprocess.Popen(
+        [sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py"), "--server.headless", "true",
+         "--server.runOnSave", "false", "--server.fileWatcherType", "none",
+         "--server.address", "127.0.0.1", "--server.port", str(port), *extra],
+        cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, **popen)
+
+
 def main() -> None:
     url = f"http://127.0.0.1:{(port := free_port())}"
-    env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as log:
-        server = subprocess.Popen(
-            [sys.executable, "-m", "streamlit", "run", "app.py", "--server.headless", "true",
-             "--server.runOnSave", "false", "--server.fileWatcherType", "none",
-             "--server.address", "127.0.0.1", "--server.port", str(port)],
-            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+        server = start_server(port, log)
         try:
             wait_until_healthy(server, url)
             run(url)
