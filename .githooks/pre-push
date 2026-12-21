@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the full local gate before every push. A red gate stops the push. Fix it, never skip it.
+# check.ps1 takes the PC-wide heavy lock itself (scripts/with-heavy-lock.mjs).
+# Turn on once per clone: git config --local core.hooksPath .githooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git exports GIT_DIR and friends to hooks. Tests that run git elsewhere must not inherit them.
+unset $(git rev-parse --local-env-vars)
+exec powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1

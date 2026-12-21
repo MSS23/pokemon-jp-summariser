@@ -1,0 +1,2 @@
+# Codex may write only inside this repo and the temp folder. Codex reads this file only when the project is trusted.
+sandbox_mode = "workspace-write"

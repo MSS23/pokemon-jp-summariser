@@ -43,6 +43,9 @@ tests/              Offline pytest suite; fixtures/sites (saved articles), fixtu
 .github/workflows/ci.yml  ruff + pytest, manual runs only (workflow_dispatch)
 scripts/check.ps1         local gate: ruff, pytest, compile/import, browser smoke (gate_smoke.py)
 scripts/with-heavy-lock.mjs  runs the gate under the PC-wide heavy lock (fleet-ops), or directly without it
+scripts/hooks/safety-guard.mjs  Claude Code PreToolUse hook, wired in .claude/settings.json: blocks dangerous calls
+.githooks/pre-push        runs scripts/check.ps1 before every push (needs core.hooksPath = .githooks)
+.codex/config.toml        Codex sandbox: workspace-write
 .cursor/skills/verify-pokemon-jp-summariser/  drives the app in a browser per feature and keeps proof
 ```
 

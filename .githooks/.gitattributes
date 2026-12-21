@@ -1,0 +1,2 @@
+# sh cannot run a script with CRLF line endings, and core.autocrlf is on for this PC.
+pre-push text eol=lf
