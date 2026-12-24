@@ -67,18 +67,6 @@ class GeminiError(ValueError):
 __all__ = ["GeminiVGCAnalyzer", "APILimitError", "get_user_friendly_api_error_message"]
 
 
-@st.cache_data
-def get_pokemon_name_translations() -> Dict[str, str]:
-    """Get Pokemon name translations (cached for performance)"""
-    return POKEMON_NAME_TRANSLATIONS
-
-
-@st.cache_data
-def get_move_name_translations() -> Dict[str, str]:
-    """Get move name translations (cached for performance)"""
-    return MOVE_NAME_TRANSLATIONS
-
-
 @st.cache_resource
 def initialize_gemini_client(api_key: str):
     """Initialize Gemini client (cached as resource for all users)"""
@@ -1015,35 +1003,6 @@ class GeminiVGCAnalyzer:
         """Get the VGC analysis prompt. See core/prompts.py for the full text."""
         return ANALYSIS_PROMPT
 
-    def _validate_pokemon_team_structure(self, pokemon_team: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Validate and enhance Pokemon team structure"""
-        if not isinstance(pokemon_team, list):
-            logger.warning(f"Pokemon team is not a list: {type(pokemon_team)}")
-            return []
-        
-        validated_team = []
-        for i, pokemon in enumerate(pokemon_team):
-            if not isinstance(pokemon, dict):
-                logger.warning(f"Pokemon {i} is not a dict: {type(pokemon)}")
-                continue
-            
-            # Ensure required fields exist with defaults
-            validated_pokemon = {
-                "name": pokemon.get("name", f"Unknown Pokemon {i+1}"),
-                "ability": pokemon.get("ability", "Not specified"),
-                "held_item": pokemon.get("held_item", pokemon.get("item", "Not specified")),
-                "nature": pokemon.get("nature", "Not specified"),
-                "tera_type": pokemon.get("tera_type", pokemon.get("teratype", "Unknown")),
-                "role": pokemon.get("role", "Not specified"),
-                "moves": pokemon.get("moves", []),
-                "evs": self._normalize_ev_format(pokemon.get("evs", "Not specified")),
-                "ev_explanation": pokemon.get("ev_explanation", "No explanation provided")
-            }
-            
-            validated_team.append(validated_pokemon)
-            
-        return validated_team
-    
     def _normalize_ev_format(self, evs) -> str:
         """Normalize EV format to HP/Atk/Def/SpA/SpD/Spe"""
         if evs == "Not specified" or not evs:
@@ -1067,73 +1026,6 @@ class GeminiVGCAnalyzer:
             return "/".join(ev_values)
         
         return str(evs)
-    
-    def _is_complete_pokemon(self, pokemon: Dict[str, Any]) -> bool:
-        """Check if a Pokemon has complete information for rendering"""
-        required_fields = ["name", "ability", "held_item", "moves", "evs"]
-        has_essential_data = all(
-            pokemon.get(field) and pokemon.get(field) != "Not specified" 
-            for field in ["name", "moves"]
-        )
-        has_some_stats = pokemon.get("evs") != "Not specified" or len(pokemon.get("moves", [])) > 0
-        return has_essential_data and has_some_stats
-    
-    def _validate_extraction_completeness(self, pokemon_team: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """
-        Comprehensive validation of extraction completeness with cross-reference checks
-        
-        Args:
-            pokemon_team: List of Pokemon data
-            
-        Returns:
-            Dictionary with validation results and recommendations
-        """
-        validation_report = {
-            "overall_quality": "high",
-            "issues": [],
-            "warnings": [],
-            "recommendations": [],
-            "completeness_score": 1.0,
-            "pokemon_reports": []
-        }
-        
-        if not pokemon_team:
-            validation_report["overall_quality"] = "failed"
-            validation_report["issues"].append("No Pokemon team found")
-            validation_report["completeness_score"] = 0.0
-            return validation_report
-        
-        total_quality_score = 0
-        for i, pokemon in enumerate(pokemon_team):
-            pokemon_report = self._validate_single_pokemon(pokemon, i)
-            validation_report["pokemon_reports"].append(pokemon_report)
-            total_quality_score += pokemon_report["quality_score"]
-            
-            # Collect issues and warnings
-            validation_report["issues"].extend(pokemon_report["issues"])
-            validation_report["warnings"].extend(pokemon_report["warnings"])
-        
-        # Calculate overall completeness
-        avg_quality = total_quality_score / len(pokemon_team)
-        validation_report["completeness_score"] = avg_quality
-        
-        # Determine overall quality
-        if avg_quality >= 0.8:
-            validation_report["overall_quality"] = "high"
-        elif avg_quality >= 0.6:
-            validation_report["overall_quality"] = "medium"
-        elif avg_quality >= 0.3:
-            validation_report["overall_quality"] = "low"
-        else:
-            validation_report["overall_quality"] = "failed"
-        
-        # Generate recommendations
-        if validation_report["issues"]:
-            validation_report["recommendations"].append("Consider manual review of Pokemon with critical issues")
-        if avg_quality < 0.7:
-            validation_report["recommendations"].append("Extraction may be incomplete - verify source article format")
-        
-        return validation_report
     
     def _validate_single_pokemon(self, pokemon: Dict[str, Any], index: int) -> Dict[str, Any]:
         """Validate a single Pokemon's data completeness and consistency"""
@@ -1218,34 +1110,6 @@ class GeminiVGCAnalyzer:
         
         # For other formats, just check it's not empty
         return {"valid": True if evs.strip() else False, "reason": "Non-standard EV format"}
-    
-    def _cross_validate_team_data(self, pokemon_team: List[Dict[str, Any]]) -> List[str]:
-        """Cross-validate team data for consistency and competitive viability"""
-        warnings = []
-        
-        # Check for duplicate Pokemon (except legitimate forms)
-        pokemon_names = [p.get("name", "") for p in pokemon_team]
-        duplicates = [name for name in set(pokemon_names) if pokemon_names.count(name) > 1 and name != ""]
-        if duplicates:
-            warnings.append(f"Duplicate Pokemon detected: {duplicates}")
-        
-        # Check EV distribution patterns
-        ev_totals = []
-        for pokemon in pokemon_team:
-            evs = pokemon.get("evs", "Not specified")
-            if "/" in evs:
-                try:
-                    total = sum(int(x.strip()) for x in evs.split("/"))
-                    ev_totals.append(total)
-                except ValueError:
-                    continue
-        
-        if len(ev_totals) > 1:
-            # Check for suspiciously similar totals (might indicate AI generation)
-            if len(set(ev_totals)) == 1 and ev_totals[0] == 508:
-                warnings.append("All Pokemon have identical maximum EV totals - verify authenticity")
-        
-        return warnings
     
     def _has_meaningful_strategic_reasoning(self, explanation: str) -> bool:
         """

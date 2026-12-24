@@ -7,6 +7,8 @@ import streamlit as st
 from typing import Dict, Any
 from datetime import datetime
 
+from ui.components import esc
+
 
 def render_sidebar():
     """Sidebar with navigation, theme, status, and feedback."""
@@ -97,7 +99,7 @@ def render_sidebar():
                 f"""
                 <div class="sidebar-status">
                     <strong>Current Team</strong><br>
-                    {pokemon_count} Pokemon &middot; Regulation {regulation}
+                    {pokemon_count} Pokemon &middot; Regulation {esc(regulation)}
                 </div>
                 """,
                 unsafe_allow_html=True,

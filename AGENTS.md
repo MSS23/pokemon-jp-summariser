@@ -2,6 +2,9 @@
 
 Code layout, commands and conventions are in [docs/CLAUDE.md](docs/CLAUDE.md).
 
+Product, design and threat model: [docs/PRODUCT.md](docs/PRODUCT.md), [docs/DESIGN.md](docs/DESIGN.md), [docs/SECURITY.md](docs/SECURITY.md). Read them before deciding a trade-off.
+Before calling a change done, use the `verify` skill (`.claude/skills/verify/SKILL.md`).
+
 ## Local gate
 
 Checks run on this machine, not in the cloud. From the repo root:

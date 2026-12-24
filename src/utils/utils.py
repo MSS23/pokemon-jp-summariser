@@ -845,36 +845,6 @@ def analyze_competitive_ev_pattern(ev_dict: Dict[str, int], total: int) -> Dict[
     return analysis
 
 
-def is_calculated_stats(numbers: List[int]) -> bool:
-    """
-    Check if numbers look like calculated stats rather than EVs
-
-    Args:
-        numbers: List of 6 numbers
-
-    Returns:
-        True if they look like calculated stats
-    """
-    if len(numbers) != 6:
-        return False
-
-    # Calculated stats are typically in range 50-200+ for level 50
-    # EVs are 0-252 and often include many zeros
-    zero_count = numbers.count(0)
-    high_values = sum(1 for n in numbers if n > 252)
-    moderate_values = sum(1 for n in numbers if 100 <= n <= 252)
-
-    # If more than 2 values are > 252, likely calculated stats
-    if high_values > 2:
-        return True
-
-    # If no zeros and most values are moderate/high, likely calculated stats
-    if zero_count == 0 and moderate_values >= 4:
-        return True
-
-    return False
-
-
 def get_stat_icon(stat: str) -> str:
     """Get emoji icon for stat"""
     icons = {"HP": "❤️", "Atk": "⚔️", "Def": "🛡️", "SpA": "✨", "SpD": "💫", "Spe": "💨"}

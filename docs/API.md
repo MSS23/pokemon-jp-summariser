@@ -79,7 +79,8 @@ Each Pokemon: `name`, `ability`, `held_item`, `tera_type` (`"Not specified"` for
 - `Config.MAX_CONTENT_CHARS = 50_000`: article text cap used by the analyzer.
 - `init_session_state()`: sets Streamlit session defaults (including `user_api_key`).
 
-API keys are not read from config. Users paste their key in the sidebar.
+The app only uses the key pasted in the sidebar. `GeminiVGCAnalyzer()` called without
+`api_key` falls back to Streamlit secrets or `GOOGLE_API_KEY` (`Config.get_google_api_key()`).
 
 ## `utils.utils`
 
