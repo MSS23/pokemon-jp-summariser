@@ -1,6 +1,6 @@
 """
 UI Components for Pokemon VGC Analysis application
-Neon Dex design system with holographic cards and animated elements.
+Team sheet design: the result reads like a six-slot open team sheet.
 """
 
 import html as _html
@@ -56,7 +56,7 @@ def render_truncation_notice(result: Dict[str, Any]) -> None:
     limit = f" ({cap:,} characters)" if cap else ""
     st.markdown(
         f"""
-        <div class="info-block info-block--warning trunc-notice" role="status">
+        <div class="callout callout--warning trunc-notice" role="status">
             <h4>Long article: partly analysed</h4>
             <p>{amount} went past the length limit{limit} and were not analysed,
             so details near the end may be missing. To cover them, paste just the team
@@ -68,54 +68,20 @@ def render_truncation_notice(result: Dict[str, Any]) -> None:
 
 
 def render_page_header():
-    """Render the hero header. Compact when results are showing."""
-    analysis_available = bool(st.session_state.get("analysis_result"))
-    history_count = len(st.session_state.get("analysis_history", []))
-    if analysis_available:
-        status = "Analysis ready"
-    elif history_count > 0:
-        status = f"{history_count} previous {'analysis' if history_count == 1 else 'analyses'} saved"
-    else:
-        status = "Paste a URL or article text to begin"
+    """Wordmark and page title. Compact once a result is showing, so the team is the focus."""
+    if st.session_state.get("analysis_result"):
+        st.markdown('<div class="app-head app-head--compact"><span class="wordmark">VGC Team Analyzer</span></div>',
+                    unsafe_allow_html=True)
+        return
+    st.markdown(
+        '<div class="app-head">'
+        '<span class="wordmark">VGC Team Analyzer</span>'
+        '<h1>Japanese team report in, English team sheet out</h1>'
+        '<p class="app-head__sub">Paste a note.com, Hatena or yakkun link, or the article text.</p>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
 
-    # Compact header when results are displayed to save vertical space
-    if analysis_available:
-        st.markdown(
-            f"""
-            <div class="page-hero" style="padding: var(--sp-4) var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);">
-                <div class="hero-content">
-                    <h1 style="font-size: 1.3rem; margin-bottom: var(--sp-1);">VGC Team Analyzer</h1>
-                    <p class="hero-status">{esc(status)}</p>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            f"""
-            <div class="page-hero">
-                <div class="hero-content">
-                    <div class="hero-badge">
-                        <span class="dot"></span>
-                        AI-Powered Translation Engine
-                    </div>
-                    <h1>VGC Team Analyzer</h1>
-                    <p class="hero-sub">Translate Japanese VGC articles into full team breakdowns instantly</p>
-                    <p class="hero-status">{esc(status)}</p>
-                </div>
-                <div class="hero-divider"></div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-
-_KEY_ICON = (
-    '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" '
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-    '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>'
-)
 
 API_KEY_URL = "https://aistudio.google.com/app/apikey"
 
@@ -124,18 +90,10 @@ def render_onboarding():
     """Onboarding card shown when no API key is set, with an inline key form (the sidebar is
     collapsed on phones, so the key must be enterable without it)."""
     st.markdown(
-        f"""
-        <div class="onboarding-card">
-            <div class="onboarding-card__icon">{_KEY_ICON}</div>
-            <h2>Add your Gemini API key to start</h2>
-            <p>The analyzer runs on your own free Google Gemini key. It is kept for this browser session only.</p>
-            <ol class="onboarding-card__steps">
-                <li class="onboarding-card__step"><span class="num">1</span> Get a free key</li>
-                <li class="onboarding-card__step"><span class="num">2</span> Paste it below</li>
-                <li class="onboarding-card__step"><span class="num">3</span> Analyze an article</li>
-            </ol>
-        </div>
-        """,
+        '<div class="onboarding">'
+        '<h2>Add your Gemini API key to start</h2>'
+        '<p>Analyze runs on your own free Google Gemini key, kept for this browser session only.</p>'
+        '</div>',
         unsafe_allow_html=True,
     )
     with st.form("onboarding_key_form", border=False):
@@ -156,7 +114,7 @@ def render_onboarding():
             st.rerun()
         else:
             st.error("Paste your API key into the box above, then press Save key.")
-    st.link_button("Get a free API key from Google AI Studio", API_KEY_URL, icon=":material/open_in_new:")
+    st.link_button("Get a free key from Google AI Studio", API_KEY_URL, icon=":material/open_in_new:", type="tertiary")
 
 
 SUPPORTED_HOSTS = ("note.com", "hatenablog", "hatena.ne.jp", "hateblo.jp")
@@ -175,36 +133,12 @@ def render_analysis_input() -> tuple[str, str]:
     Returns:
         Tuple of (input_type, content)
     """
-    # "How it works" only on a ready-to-go first visit; onboarding covers the no-key case.
-    if st.session_state.get("user_api_key") and not st.session_state.get("analysis_result"):
-        st.markdown(
-            """
-            <div class="steps-grid">
-                <div class="step-card">
-                    <div class="step-card__num">01</div>
-                    <div class="step-card__title">Input</div>
-                    <div class="step-card__desc">Paste a Japanese VGC article URL or text</div>
-                </div>
-                <div class="step-card">
-                    <div class="step-card__num">02</div>
-                    <div class="step-card__title">Analyze</div>
-                    <div class="step-card__desc">Gemini translates and extracts the team</div>
-                </div>
-                <div class="step-card">
-                    <div class="step-card__num">03</div>
-                    <div class="step-card__title">Export</div>
-                    <div class="step-card__desc">Copy the Showdown paste or download the translation</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
     input_method = st.radio(
         "Input method",
         ["Article URL", "Article Text"],
         horizontal=True,
         help="Use Article Text if the page can't be read from its URL (paywalls, X/Twitter, images).",
+        label_visibility="collapsed",
     )
 
     if input_method == "Article URL":
@@ -238,7 +172,7 @@ def render_analysis_input() -> tuple[str, str]:
         text = st.text_area(
             "Article text",
             height=200,
-            placeholder="Paste the article content here for analysis...",
+            placeholder="Paste the Japanese article, or just its team section",
             help="Works well if the URL method doesn't support your article",
         )
 
@@ -268,15 +202,26 @@ def render_team_preview(preview: Dict[str, Any]) -> None:
             rows += f'<li><strong>{esc(p.get("name"))}</strong>{" · " + extras if extras else ""}{spread}</li>'
         game = _GAME_LABELS.get(preview.get("game"), "game not detected")
         st.markdown(
-            f'<div class="info-block info-block--info team-preview">'
-            f'<h4>Team preview: {len(pokemon)} found · {esc(game)}</h4>'
+            f'<div class="sheet team-preview">'
+            f'<h4 class="sheet__title">Team preview: {len(pokemon)} found · {esc(game)}</h4>'
             f'<ul class="team-preview__list">{rows}</ul>'
-            f'<p class="team-preview__note">Read from the article text only, before any AI call. '
-            f'Press Analyze for the full translation.</p></div>',
+            f'<p class="sheet__note">Read from the article text, no AI call yet. '
+            f'Analyze adds moves, reasons and the translation.</p></div>',
             unsafe_allow_html=True,
         )
     if warnings:
         st.warning("\n".join(f"- {w}" for w in warnings), icon=":material/warning:")
+
+
+def render_empty_sheet() -> None:
+    """The six empty slots the analysis fills: the same row shape as the preview, so nothing jumps."""
+    slots = "".join(f'<li><span class="sheet__slot">{i}</span><span class="sheet__blank"></span></li>'
+                    for i in range(1, 7))
+    st.markdown(
+        f'<div class="sheet sheet--empty" aria-hidden="true"><h4 class="sheet__title">Team sheet</h4>'
+        f'<ol class="sheet__rows">{slots}</ol></div>',
+        unsafe_allow_html=True,
+    )
 
 
 _ACCURACY_BADGES = {
@@ -321,52 +266,33 @@ def render_pokemon_card(pokemon: Dict[str, Any], index: int, game: str = "", acc
 
     sprite_url = get_pokemon_sprite_url(name)
     has_tera = tera_type not in ("Not specified", "Unknown", "", None)
-    # No Tera (Champions, or not given): no type colour, so the top bar falls back to the accent.
-    type_class = get_pokemon_type_class(tera_type).lower() if has_tera else ""
     stat_points = uses_stat_points(pokemon, game)
-    tera_badge = f'<span class="pkmn-card__badge {type_class}">Tera: {esc(tera_type)}</span>' if has_tera else ""
+    stat_max = 32 if stat_points else 252
+    tera_row = (f'<dt>Tera</dt><dd><span class="tera-chip {esc(get_pokemon_type_class(tera_type).lower())}">'
+                f'{esc(tera_type)}</span></dd>') if has_tera else ""
 
-    # Stagger animation delay based on card index
-    delay = index * 0.1
-
-    # Build the card as one continuous HTML string (no leading indentation,
-    # no blank lines). Streamlit's Markdown parser ends a raw-HTML block at
-    # the first blank line, which would cause everything after the first
-    # `<div class="pkmn-stats">…</div>` to be printed as literal text.
+    # One continuous HTML string: Streamlit's Markdown parser ends a raw-HTML block at the first blank line.
     card_html = (
-        f'<div class="pkmn-card" style="animation-delay: {delay}s;">'
-        f'<div class="pkmn-card__hero {type_class}">'
-        f'<span class="pkmn-card__slot">#{index + 1}</span>'
-        f'<img src="{esc(sprite_url)}" alt="{esc(name)}" class="pkmn-card__sprite" '
-        f'onerror="this.style.display=\'none\'" style="animation-delay: {delay + 0.2}s;"/>'
-        f'<div class="pkmn-card__info">'
-        f'<h2 class="pkmn-card__name">{esc(name)}</h2>'
-        f'{tera_badge}{accuracy_badge_html(accuracy)}'
-        f'</div>'
-        f'</div>'
-        f'<div class="pkmn-card__body">'
-        f'<div class="pkmn-stats">'
-        f'<div class="pkmn-stat">'
-        f'<span class="pkmn-stat__label">Ability</span>'
-        f'<span class="pkmn-stat__value">{esc(ability)}</span>'
-        f'</div>'
-        f'<div class="pkmn-stat pkmn-stat--accent">'
-        f'<span class="pkmn-stat__label">Item</span>'
-        f'<span class="pkmn-stat__value">{esc(item)}</span>'
-        f'</div>'
-        f'<div class="pkmn-stat">'
-        f'<span class="pkmn-stat__label">Nature</span>'
-        f'<span class="pkmn-stat__value">{esc(nature)}</span>'
-        f'</div>'
-        f'</div>'
-        f'<div class="pkmn-card__section-title">Moves</div>'
+        f'<article class="pkmn-card" style="animation-delay:{index * 0.06:.2f}s">'
+        f'<header class="pkmn-card__head">'
+        f'<span class="pkmn-card__slot">{index + 1}</span>'
+        f'<img src="{esc(sprite_url)}" alt="{esc(name)}" class="pkmn-card__sprite" width="56" height="56" '
+        f'onerror="this.style.visibility=\'hidden\'"/>'
+        f'<h3 class="pkmn-card__name">{esc(name)}</h3>'
+        f'{accuracy_badge_html(accuracy)}'
+        f'</header>'
+        f'<dl class="pkmn-facts">'
+        f'<dt>Item</dt><dd>{esc(item)}</dd>'
+        f'<dt>Ability</dt><dd>{esc(ability)}</dd>'
+        f'<dt>Nature</dt><dd>{esc(nature)}</dd>'
+        f'{tera_row}'
+        f'</dl>'
         f'{_render_moves_html(moves)}'
         f'<div class="pkmn-card__section-title">{"Stat Points" if stat_points else "EVs"}'
-        f'<span class="pkmn-card__section-hint">max {32 if stat_points else 252} per stat</span></div>'
-        f'{_render_ev_html(evs, delay, 32 if stat_points else 252)}'
+        f'<span class="pkmn-card__section-hint">max {stat_max} per stat</span></div>'
+        f'{_render_ev_html(evs, index * 0.06, stat_max)}'
         f'{_render_strategy_html(ev_explanation)}'
-        f'</div>'
-        f'</div>'
+        f'</article>'
     )
     st.markdown(card_html, unsafe_allow_html=True)
 
@@ -377,13 +303,13 @@ def _render_moves_html(moves: List[str]) -> str:
     while len(moves_list) < 4:
         moves_list.append(None)
 
-    html = '<div class="pkmn-moves">'
+    html = '<ul class="pkmn-moves" aria-label="Moves">'
     for move in moves_list:
         if move and move != "Not specified":
-            html += f'<div class="pkmn-move">{esc(move)}</div>'
+            html += f'<li class="pkmn-move">{esc(move)}</li>'
         else:
-            html += '<div class="pkmn-move pkmn-move--empty">--</div>'
-    html += "</div>"
+            html += '<li class="pkmn-move pkmn-move--empty"><span class="sr-only">No move given</span></li>'
+    html += "</ul>"
     return html
 
 
@@ -393,7 +319,7 @@ def _render_ev_html(evs, base_delay: float = 0, stat_max: int = 252) -> str:
         label = "Stat Points" if stat_max == 32 else "EV spread"
         return f'<div class="pkmn-ev-empty">{label} not given in the article</div>'
 
-    html = f'<div class="pkmn-ev-summary"><code>{esc(evs)}</code></div>'
+    html = f'<div class="pkmn-ev-summary">{esc(evs)}</div>'
 
     if "/" in str(evs):
         try:
@@ -442,7 +368,7 @@ def _render_strategy_html(ev_explanation: str) -> str:
 
     return (
         f'<div class="pkmn-strategy">'
-        f'<h4>Strategic Reasoning</h4>'
+        f'<h4>Why this spread</h4>'
         f'<p>{esc(ev_explanation)}</p>'
         f'</div>'
     )
@@ -458,145 +384,68 @@ _STRATEGY_PLACEHOLDERS = {
 }
 
 
+_STRENGTHS_PLACEHOLDERS = {"Team strengths analysis not available", "Team strengths analysis not fully extracted",
+                           "Team strengths not specified", ""}
+_WEAKNESS_PLACEHOLDERS = {"Team weaknesses analysis not available", "Team weaknesses analysis not fully extracted",
+                          "Team weaknesses not specified", ""}
+
+
+def _prose(text: str) -> str:
+    """Escaped text with its line breaks kept."""
+    return esc(text).replace(chr(10), "<br>")
+
+
 def render_article_summary(analysis_result: Dict[str, Any]):
-    """Render article summary with metadata and strategic analysis."""
+    """Article title, one quiet meta line, then the author's strategy as plain prose."""
     title = analysis_result.get("title", "VGC Team Analysis")
     author = analysis_result.get("author", "Unknown Author")
     tournament_context = analysis_result.get("tournament_context", "Not specified")
     regulation = analysis_result.get("regulation", "Not specified")
     game = analysis_result.get("game", "")
 
-    tournament_html = f"<span>Tournament: <strong>{esc(tournament_context)}</strong></span>" if tournament_context != "Not specified" else ""
-    game_html = f"<span>Game: <strong>{esc(game)}</strong></span>" if game and game != "Not specified" else ""
+    meta = [f"by {esc(author)}", f"Regulation {esc(regulation)}"]
+    if game and game != "Not specified":
+        meta.append(esc(game))
+    if tournament_context != "Not specified":
+        meta.append(esc(tournament_context))
     model_note = format_model_note(analysis_result)
-    model_html = f"<span>{esc(model_note)}</span>" if model_note else ""
-    st.markdown(
-        f"""
-        <div class="summary-card">
-            <h1>{esc(title)}</h1>
-            <div class="summary-meta">
-                <span>Author: <strong>{esc(author)}</strong></span>
-                <span>Regulation: <strong>{esc(regulation)}</strong></span>
-                {game_html}
-                {tournament_html}
-                {model_html}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # Team name pills
-    pokemon_team = analysis_result.get("pokemon_team", [])
-    if pokemon_team:
-        names_html = ""
-        for i, p in enumerate(pokemon_team):
-            name = esc(p.get("name", "Unknown"))
-            if i > 0:
-                names_html += '<span class="team-inline__sep">/</span>'
-            names_html += f'<span class="team-inline__name">{name}</span>'
-
-        st.markdown(
-            f"""
-            <div class="team-inline">
-                <span class="team-inline__label">Team</span>
-                {names_html}
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    if model_note:
+        meta.append(esc(model_note))
+    # Built without blank lines: a blank line ends Streamlit's raw-HTML block and prints the rest as code.
+    items = "".join(f"<span>{m}</span>" for m in meta)
+    st.markdown(f'<header class="result-head"><h1>{esc(title)}</h1><p class="result-meta">{items}</p></header>',
+                unsafe_allow_html=True)
 
     overall_strategy = analysis_result.get("overall_strategy", "")
     if overall_strategy and overall_strategy not in _STRATEGY_PLACEHOLDERS:
-        st.markdown(
-            f"""
-            <div class="info-block info-block--info">
-                <h4>Overall Strategy</h4>
-                <p>{esc(overall_strategy)}</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(f'<p class="result-lede">{esc(overall_strategy)}</p>', unsafe_allow_html=True)
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        team_strengths = analysis_result.get("team_strengths", "")
-        _strengths_placeholders = {
-            "Team strengths analysis not available",
-            "Team strengths analysis not fully extracted",
-            "Team strengths not specified",
-            "",
-        }
-        if team_strengths and team_strengths not in _strengths_placeholders:
-            st.markdown(
-                f"""
-                <div class="info-block info-block--success">
-                    <h4>Strengths</h4>
-                    <div>{esc(team_strengths).replace(chr(10), '<br>')}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    with col2:
-        team_weaknesses = analysis_result.get("team_weaknesses", "")
-        _weakness_placeholders = {
-            "Team weaknesses analysis not available",
-            "Team weaknesses analysis not fully extracted",
-            "Team weaknesses not specified",
-            "",
-        }
-        if team_weaknesses and team_weaknesses not in _weakness_placeholders:
-            st.markdown(
-                f"""
-                <div class="info-block info-block--danger">
-                    <h4>Weaknesses</h4>
-                    <div>{esc(team_weaknesses).replace(chr(10), '<br>')}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
+    notes = []
+    team_strengths = analysis_result.get("team_strengths", "")
+    if team_strengths and team_strengths not in _STRENGTHS_PLACEHOLDERS:
+        notes.append(("Strengths", team_strengths))
+    team_weaknesses = analysis_result.get("team_weaknesses", "")
+    if team_weaknesses and team_weaknesses not in _WEAKNESS_PLACEHOLDERS:
+        notes.append(("Weaknesses", team_weaknesses))
     team_synergies = analysis_result.get("team_synergies", "")
     if team_synergies and not team_synergies.startswith("Team synergies analysis not available"):
-        st.markdown(
-            f"""
-            <div class="info-block info-block--warning">
-                <h4>Team Synergies</h4>
-                <div>{esc(team_synergies).replace(chr(10), '<br>')}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
+        notes.append(("Synergies", team_synergies))
     meta_analysis = analysis_result.get("meta_analysis", "")
     if meta_analysis and not meta_analysis.startswith("Meta analysis not available"):
-        st.markdown(
-            f"""
-            <div class="info-block info-block--info">
-                <h4>Meta Analysis</h4>
-                <div>{esc(meta_analysis).replace(chr(10), '<br>')}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        notes.append(("Meta", meta_analysis))
+    if notes:
+        cols = "".join(f'<div class="notes__col"><h4>{label}</h4><p>{_prose(text)}</p></div>' for label, text in notes)
+        st.markdown(f'<div class="notes">{cols}</div>', unsafe_allow_html=True)
 
-    # Full translation
     full_translation = analysis_result.get("full_translation", "")
     if full_translation and not full_translation.startswith("Full translation not available"):
-        with st.expander("Full Article Translation", expanded=False):
+        with st.expander("Full Article Translation", expanded=False, icon=":material/translate:"):
             st.markdown(full_translation)
 
 
 def render_pokemon_team(pokemon_team, game: str = "", accuracy: Any = None):
     """Render the Pokemon team with sprite grid and detailed cards."""
-    st.markdown(
-        """
-        <h2 class="results-heading">Team</h2>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown('<h2 class="results-heading">Team sheet</h2>', unsafe_allow_html=True)
 
     if not pokemon_team:
         st.warning("No Pokemon team data available")
@@ -624,20 +473,14 @@ def render_pokemon_team(pokemon_team, game: str = "", accuracy: Any = None):
         st.warning("No valid Pokemon data found in team")
         return
 
-    # Team sprite grid with staggered animations
-    grid_html = '<div class="team-grid">'
+    # The six slots at a glance: sprite and name only, no cards.
+    grid_html = '<ol class="team-grid">'
     for pokemon in team_list:
         name = pokemon.get("name", "Unknown")
-        sprite_url = get_pokemon_sprite_url(name)
-        role = pokemon.get("role", "Unknown")
-        grid_html += f"""
-            <div class="team-grid__item">
-                <img src="{esc(sprite_url)}" alt="{esc(name)}"
-                     onerror="this.style.display='none'"/>
-                <h4>{esc(name)}</h4>
-                <p>{esc(role)}</p>
-            </div>"""
-    grid_html += "</div>"
+        grid_html += (f'<li class="team-grid__item"><img src="{esc(get_pokemon_sprite_url(name))}" alt="" '
+                      f'width="64" height="64" onerror="this.style.visibility=\'hidden\'"/>'
+                      f'<span>{esc(name)}</span></li>')
+    grid_html += "</ol>"
     st.markdown(grid_html, unsafe_allow_html=True)
 
     # result["accuracy"] is in team order; the name check guards against entries the filter above dropped.
@@ -662,11 +505,8 @@ def render_export_section(analysis_result: Dict[str, Any]):
     )
 
     # st.code shows the paste and has a built-in copy button (replaces an inline-JS onclick button)
-    st.markdown("**Showdown paste**")
-    st.caption(
-        "Copy with the button at the top right of the box, then in Showdown open "
-        "Teambuilder, New team, Import from text."
-    )
+    st.markdown('<h3 class="export-label">Showdown paste</h3>', unsafe_allow_html=True)
+    st.caption("Copy, then in Showdown: Teambuilder, New team, Import from text.")
     st.code(pokepaste_content, language=None)
 
     corrections = [f"{e.get('name')}: {e.get('before')} → {e.get('after')}"
@@ -676,14 +516,13 @@ def render_export_section(analysis_result: Dict[str, Any]):
     if corrections:
         items = "".join(f"<li>{esc(c)}</li>" for c in corrections)
         st.markdown(
-            f'<div class="info-block info-block--warning"><h4>Spreads corrected from the article</h4>'
-            f'<ul class="team-preview__list">{items}</ul></div>',
+            f'<div class="callout callout--warning"><h4>Spreads corrected from the article</h4>'
+            f'<ul>{items}</ul></div>',
             unsafe_allow_html=True,
         )
 
     share = format_share_text(analysis_result, st.session_state.get("current_url") or "")
-    st.markdown("**Share**")
-    st.caption("Copy a short summary of the team for Discord or a plain-text post.")
+    st.markdown('<h3 class="export-label">Share</h3>', unsafe_allow_html=True)
     discord_tab, plain_tab = st.tabs(["Discord", "Plain text"])
     with discord_tab:
         st.code(share["discord_md"], language=None)

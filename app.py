@@ -39,6 +39,7 @@ try:
         render_onboarding,
         render_analysis_input,
         render_team_preview,
+        render_empty_sheet,
         render_article_summary,
         render_truncation_notice,
         render_pokemon_team,
@@ -298,12 +299,17 @@ if current_page == "Analysis Home":
         if not has_key:
             st.caption(":material/lock: Save your API key above to enable Analyze. Fetch & preview works without it.")
 
+        preview = None
         if input_type == "url":
             stored = st.session_state.get("team_preview") or {}
             if clean and stored.get("url") == clean:  # a preview for another URL is stale
-                render_team_preview(stored.get("preview"))
+                preview = stored.get("preview")
         elif clean:
-            render_team_preview(preview_team(clean))
+            preview = preview_team(clean)
+        if preview is not None:
+            render_team_preview(preview)
+        if not has_result and not (isinstance(preview, dict) and preview.get("pokemon")):
+            render_empty_sheet()  # the six slots the analysis fills
 
     if has_result:
         display_analysis_results()

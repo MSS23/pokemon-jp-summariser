@@ -1,6 +1,6 @@
 """
 Sidebar rendering and feedback form for the Pokemon VGC Analysis Platform.
-Neon Dex design system.
+Order: where you are, what you need to start, what you did, then settings.
 """
 
 import streamlit as st
@@ -11,37 +11,13 @@ from ui.components import esc
 
 
 def render_sidebar():
-    """Sidebar with navigation, theme, status, and feedback."""
+    """Sidebar: pages, key, history, feedback, then appearance and reset."""
     with st.sidebar:
-        # Header
-        st.markdown(
-            """
-            <div class="sidebar-header">
-                <h2>VGC Analyzer</h2>
-                <p>AI-Powered Team Analysis</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown('<div class="sidebar-header"><span class="wordmark">VGC Team Analyzer</span></div>',
+                    unsafe_allow_html=True)
 
-        # Theme toggle (changes take effect on next rerun, which Streamlit triggers automatically)
-        current_theme = st.session_state.get("theme", "dark")
-        theme_choice = st.radio(
-            "Appearance",
-            options=["Dark", "Light"],
-            index=0 if current_theme == "dark" else 1,
-            horizontal=True,
-            key="theme_radio",
-            help="Switch between dark and light mode. Your preference is remembered for this session.",
-        )
-        new_theme = "dark" if theme_choice == "Dark" else "light"
-        if new_theme != current_theme:
-            st.session_state.theme = new_theme
-            st.rerun()
-
-        # Navigation
         page = st.selectbox(
-            "Navigate to:",
+            "Page",
             [
                 "Analysis Home",
                 "Switch Translation",
@@ -51,103 +27,67 @@ def render_sidebar():
             index=0,
         )
 
-        st.markdown("---")
-
         # API Key management
         api_key_input = st.text_input(
             "Google Gemini API Key",
             type="password",
             value=st.session_state.user_api_key if st.session_state.user_api_key else "",
-            help="Get your free API key from https://aistudio.google.com/app/apikey",
-            placeholder="Enter your API key...",
+            placeholder="Paste your key",
         )
 
         if st.button("Set API Key", type="secondary" if st.session_state.user_api_key else "primary", width="stretch"):
             if api_key_input and api_key_input.strip():
                 st.session_state.user_api_key = api_key_input.strip()
                 st.session_state.analyzer = None
-                st.success("API Key saved")
                 st.rerun()
             else:
-                st.error("Please enter a valid API key")
+                st.error("Paste a key first.")
 
         if st.session_state.user_api_key:
-            st.success("API Key configured")
-            if st.button("Clear API Key", width="stretch"):
+            st.caption(":material/check_circle: API Key configured")
+            if st.button("Clear API Key", width="stretch", type="tertiary"):
                 st.session_state.user_api_key = None
                 st.session_state.analyzer = None
                 st.rerun()
         else:
-            st.info("[Get a free API key](https://aistudio.google.com/app/apikey)")
+            st.markdown("[Get a free API key](https://aistudio.google.com/app/apikey)")
 
-        st.markdown("---")
-
-        # New analysis button
-        if st.button("New Analysis", width="stretch", type="primary"):
-            st.session_state.analysis_result = None
-            st.session_state.current_url = None
-            st.session_state.analysis_complete = False
-            st.rerun()
-
-        # Current analysis status
+        # Current analysis and history
         if st.session_state.get("analysis_result"):
+            st.markdown('<p class="sidebar-label">Current team</p>', unsafe_allow_html=True)
             result = st.session_state.analysis_result
             pokemon_count = len(result.get("pokemon_team", []))
             regulation = result.get("regulation", "Unknown")
-
             st.markdown(
-                f"""
-                <div class="sidebar-status">
-                    <strong>Current Team</strong><br>
-                    {pokemon_count} Pokemon &middot; Regulation {esc(regulation)}
-                </div>
-                """,
+                f'<div class="sidebar-status">{pokemon_count} Pokémon · Regulation {esc(regulation)}</div>',
                 unsafe_allow_html=True,
             )
+            if st.button("New Analysis", width="stretch", icon=":material/add:"):
+                st.session_state.analysis_result = None
+                st.session_state.current_url = None
+                st.session_state.analysis_complete = False
+                st.rerun()
 
-        # Analysis history
         history = st.session_state.get("analysis_history", [])
         if history:
-            st.markdown("---")
-            st.markdown("**Recent Analyses**")
+            st.markdown('<p class="sidebar-label">Recent analyses</p>', unsafe_allow_html=True)
             for i, entry in enumerate(reversed(history[-10:])):
                 title = entry.get("title", "Untitled")[:35]
                 pokemon_count = entry.get("pokemon_count", 0)
-                timestamp = entry.get("timestamp", "")
                 label = f"{title} ({pokemon_count})"
-                if st.button(label, key=f"history_{i}", width="stretch"):
+                if st.button(label, key=f"history_{i}", width="stretch", type="tertiary"):
                     st.session_state.analysis_result = entry.get("result")
                     st.session_state.current_url = entry.get("url")
                     st.session_state.analysis_complete = True
                     st.rerun()
 
-        st.markdown("---")
+        st.markdown('<hr class="sidebar-rule">', unsafe_allow_html=True)
 
-        # About
-        st.markdown(
-            """
-            <div class="sidebar-about">
-                <strong>VGC Analysis Tool</strong><br>
-                Powered by Google Gemini<br><br>
-                Instant Japanese Translation<br>
-                Professional Team Analysis<br>
-                Export Ready Formats
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Feedback section
-        st.markdown("---")
-        with st.expander("Report Issue", expanded=False):
-            st.markdown("Help us improve! Report analysis issues with specific examples.")
-            st.caption("Both URL and detailed description are required.")
-
+        with st.expander("Report Issue", expanded=False, icon=":material/flag:"):
             feedback_url = st.text_input(
                 "Article URL",
                 value=st.session_state.feedback_url,
-                placeholder="https://example.com/article-url",
-                help="Paste the URL of the article that had issues",
+                placeholder="https://note.com/…",
                 key="feedback_url_input",
             )
 
@@ -155,9 +95,7 @@ def render_sidebar():
                 feedback_url.startswith("http://") or feedback_url.startswith("https://")
             )
             if feedback_url and not url_valid:
-                st.caption("Please enter a valid URL starting with http:// or https://")
-            elif url_valid:
-                st.caption("Valid URL format")
+                st.caption("Enter the full link, starting with https://")
 
             problem_type = st.selectbox(
                 "Issue Type",
@@ -169,14 +107,12 @@ def render_sidebar():
                     "App Bug",
                     "Other",
                 ],
-                help="Select the category that best describes your issue",
             )
 
             feedback_description = st.text_area(
                 "Describe the Problem",
                 value=st.session_state.feedback_description,
-                placeholder="Describe what was wrong with the analysis...",
-                help="Minimum 20 characters required",
+                placeholder="What was wrong with the analysis?",
                 key="feedback_description_input",
                 height=80,
             )
@@ -184,13 +120,10 @@ def render_sidebar():
             description_valid = feedback_description and len(feedback_description.strip()) >= 20
             current_length = len(feedback_description.strip()) if feedback_description else 0
 
-            if feedback_description:
-                if description_valid:
-                    st.caption(f"{current_length} characters (minimum met)")
-                else:
-                    st.caption(f"{current_length}/20 characters (need {20 - current_length} more)")
+            if description_valid:
+                st.caption(f"{current_length} characters")
             else:
-                st.caption("0/20 characters")
+                st.caption(f"{current_length}/20 characters (need {20 - current_length} more)")
 
             st.session_state.feedback_url = feedback_url
             st.session_state.feedback_description = feedback_description
@@ -217,33 +150,37 @@ def render_sidebar():
                         st.error("Failed to submit feedback. Please try again.")
 
             with col2:
-                if st.button("Clear Form", width="stretch"):
+                if st.button("Clear Form", width="stretch", type="tertiary"):
                     st.session_state.feedback_url = ""
                     st.session_state.feedback_description = ""
                     st.rerun()
 
-            if not can_submit:
-                st.markdown("---")
-                st.caption("Requirements to submit:")
-                url_icon = "+" if url_valid else "-"
-                desc_icon = "+" if description_valid else "-"
-                st.caption(f"[{url_icon}] Valid article URL")
-                st.caption(f"[{desc_icon}] Problem description (20+ characters)")
-
-        # Troubleshooting
-        st.markdown("---")
-        st.markdown("**Troubleshooting**")
+        # Theme toggle (changes take effect on next rerun, which Streamlit triggers automatically)
+        current_theme = st.session_state.get("theme", "dark")
+        theme_choice = st.radio(
+            "Appearance",
+            options=["Dark", "Light"],
+            index=0 if current_theme == "dark" else 1,
+            horizontal=True,
+            key="theme_radio",
+        )
+        new_theme = "dark" if theme_choice == "Dark" else "light"
+        if new_theme != current_theme:
+            st.session_state.theme = new_theme
+            st.rerun()
 
         if st.button(
             "Reset Session",
             width="stretch",
-            help="Clear current analysis results and reset the application.",
+            type="tertiary",
+            icon=":material/restart_alt:",
+            help="Clear the result, history and key for this session.",
         ):
             st.session_state.clear()
-            st.success("Session reset complete!")
             st.rerun()
 
         return page
+
 
 
 def render_image_analysis_section(analysis_result: Dict[str, Any]):

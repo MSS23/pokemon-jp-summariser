@@ -1,6 +1,6 @@
 """
 Additional page functions for the VGC Analysis App
-Neon Dex design system.
+Plain page headers; see docs/DESIGN.md.
 """
 
 import streamlit as st
@@ -181,198 +181,96 @@ def render_export_feedback(feedback_json):
         st.error(f"Error preparing export: {str(e)}")
 
 
+def _page_header(title: str, sub: str = "") -> None:
+    sub_html = f'<p class="app-head__sub">{sub}</p>' if sub else ""
+    st.markdown(f'<div class="app-head app-head--page"><span class="wordmark">VGC Team Analyzer</span>'
+                f'<h1>{title}</h1>{sub_html}</div>', unsafe_allow_html=True)
+
+
 def render_settings_page():
     """Render the settings page"""
+    _page_header("Settings")
     st.markdown(
-        """
-        <div class="page-hero" style="padding: var(--sp-8) 0 var(--sp-6);">
-            <div class="hero-content">
-                <h1 style="font-size: 2rem;">Settings</h1>
-                <p class="hero-sub">Configure your analysis preferences</p>
-            </div>
-            <div class="hero-divider"></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        """
-        <div class="page-section">
-            <h3>Display Preferences</h3>
-            <p style="color: var(--text-secondary); font-size: 0.9rem; margin: 0;">
-                Switch between dark and light mode with <strong>Appearance</strong> in the sidebar.
-                Default export formats and analysis depth controls are coming later.
-            </p>
-        </div>
-        """,
+        '<section class="page-section"><h2 class="results-heading">Display Preferences</h2>'
+        '<p>Switch between dark and light mode with <strong>Appearance</strong> at the bottom of the sidebar. '
+        'Export and analysis options are not built yet.</p></section>',
         unsafe_allow_html=True,
     )
 
 
 def render_help_page():
     """Render the help and guide page"""
-    st.markdown(
-        """
-        <div class="page-hero" style="padding: var(--sp-8) 0 var(--sp-6);">
-            <div class="hero-content">
-                <h1 style="font-size: 2rem;">Help & Guide</h1>
-                <p class="hero-sub">Everything you need to get started</p>
-            </div>
-            <div class="hero-divider"></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    _page_header("Help & Guide")
 
-    # Getting started
     st.markdown('<h2 class="results-heading">Getting Started</h2>', unsafe_allow_html=True)
-
     st.markdown(
-        """
-        <div class="steps-grid">
-            <div class="step-card">
-                <div class="step-card__num">00</div>
-                <div class="step-card__title">API Key Setup</div>
-                <div class="step-card__desc">Enter your Google Gemini API key in the sidebar. Get a free key from Google AI Studio.</div>
-            </div>
-            <div class="step-card">
-                <div class="step-card__num">01</div>
-                <div class="step-card__title">Input Content</div>
-                <div class="step-card__desc">Paste a Japanese VGC article URL or copy-paste the article text directly.</div>
-            </div>
-            <div class="step-card">
-                <div class="step-card__num">02</div>
-                <div class="step-card__title">Analyze</div>
-                <div class="step-card__desc">Click Analyze to start AI-powered translation and team extraction.</div>
-            </div>
-            <div class="step-card">
-                <div class="step-card__num">03</div>
-                <div class="step-card__title">Export</div>
-                <div class="step-card__desc">View results, download Pokepaste format, or export raw data.</div>
-            </div>
-        </div>
-        """,
+        '<ol class="steps">'
+        '<li><strong>Add a key.</strong> Save a free Google Gemini key on the home page or in the sidebar.</li>'
+        '<li><strong>Paste the article.</strong> Its URL, or the text itself if the page will not load.</li>'
+        '<li><strong>Analyze.</strong> Gemini translates the report and fills the team sheet.</li>'
+        '<li><strong>Export.</strong> Copy the Showdown paste, or download the translation.</li>'
+        '</ol>',
         unsafe_allow_html=True,
     )
 
-    # Supported sites
     st.markdown('<h2 class="results-heading">Supported Sites</h2>', unsafe_allow_html=True)
-
     st.markdown("""
-- **note.com** - Japanese VGC articles and team showcases
-- **Hatena Blog** (hatenablog.com / .jp, hateblo.jp) - Japanese Pokemon blogs
-- **liberty-note.com** - Team reports from top players
-- **yakkun.com** - Pokemon Tettei Kouryaku party posts
-- **FC2 blog** and **livedoor Blog** - Japanese Pokemon blogs
-- **Ameblo / Seesaa** - Best effort
-- **Plain text** - Any Japanese VGC content pasted directly (X/Twitter links can't be scraped, so paste the text)
+- **note.com**: Japanese VGC articles and team reports
+- **Hatena Blog** (hatenablog.com / .jp, hateblo.jp)
+- **liberty-note.com**: team reports from top players
+- **yakkun.com**: Pokemon Tettei Kouryaku party posts
+- **FC2 blog** and **livedoor Blog**
+- **Ameblo / Seesaa**: best effort
+- **Plain text**: paste anything else, including X/Twitter posts, which can't be read from a link
 """)
 
-    # Tips
     st.markdown('<h2 class="results-heading">Tips for Best Results</h2>', unsafe_allow_html=True)
-
     st.markdown("""
-- Use URLs from reputable VGC content creators
-- Ensure the content includes team information and EV spreads
-- For text input, include complete team details
-- Shorter articles use fewer API resources and process faster
+- Pick articles that list the team with its spreads.
+- With Article Text, include the whole team section.
+- Shorter articles use less of your quota and finish faster.
 """)
 
-    # API Usage
     st.markdown('<h2 class="results-heading">API Usage & Limits</h2>', unsafe_allow_html=True)
-
     st.markdown("""
-This application uses Google's Gemini API for analysis.
+Analysis runs on your own Google Gemini key.
 
-**Rate Limits & Quotas:**
-- **Free tier**: Limited requests per minute and per day
-- **Rate limits reset**: Automatically after 1-2 minutes
-- **Daily quotas reset**: At midnight Pacific Time
+- **Free tier**: limited requests per minute and per day
+- **Rate limits** reset after 1 to 2 minutes
+- **Daily quotas** reset at midnight Pacific Time
 """)
 
     with st.expander("Common API Issues"):
         st.markdown("""
-**Rate Limit Reached** - Wait 1-2 minutes and try again. Spread out your analyses.
+**Rate Limit Reached**: wait 1 to 2 minutes and try again.
 
-**Quota Exceeded** - Wait until tomorrow for reset, or consider upgrading to a paid Google Cloud plan.
+**Quota Exceeded**: wait for the daily reset, or move to a paid Google Cloud plan.
 
-**Authentication Issues** - Check your API key in Google Cloud Console. Verify Gemini API permissions are enabled.
+**Authentication Issues**: check the key in Google AI Studio and that the Gemini API is enabled.
 """)
 
     with st.expander("Troubleshooting"):
         st.markdown("""
-**"Invalid URL" Error:** Ensure the URL is accessible and check for typos. Some sites may block automated access.
+**The page can't be read**: check the link. Some sites block automated access, so paste the text instead.
 
-**"No Content Found" Error:** Article may be too short or not contain Pokemon team data. Try pasting the text directly instead.
+**No team found**: the article may not list the team. Paste just the team section as Article Text.
 
-**"Slow Analysis":** Large articles take longer to process. Check your internet connection.
+**Slow analysis**: long articles take longer. Check your connection.
 """)
 
 
 def render_switch_translation_page():
     """Render the Nintendo Switch team translation page"""
-    st.markdown(
-        """
-        <div class="page-hero" style="padding: var(--sp-8) 0 var(--sp-6);">
-            <div class="hero-content">
-                <h1 style="font-size: 2rem;">Switch Translation</h1>
-                <p class="hero-sub">Translate Nintendo Switch team screenshots</p>
-            </div>
-            <div class="hero-divider"></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown('<h2 class="results-heading">Coming Soon</h2>', unsafe_allow_html=True)
-
-    st.markdown(
-        """
-        <div class="steps-grid">
-            <div class="step-card">
-                <div class="step-card__num">01</div>
-                <div class="step-card__title">Upload</div>
-                <div class="step-card__desc">Upload Nintendo Switch team screenshots</div>
-            </div>
-            <div class="step-card">
-                <div class="step-card__num">02</div>
-                <div class="step-card__title">Identify</div>
-                <div class="step-card__desc">Automatic Pokemon identification from sprites</div>
-            </div>
-            <div class="step-card">
-                <div class="step-card__num">03</div>
-                <div class="step-card__title">Extract</div>
-                <div class="step-card__desc">Team composition extraction and export</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    _page_header("Switch Translation", "Translate a team from a Nintendo Switch screenshot.")
+    st.markdown('<p class="soon"><span class="acc-badge acc-badge--corrected">Coming Soon</span> '
+                'Uploads are shown here but not processed yet.</p>', unsafe_allow_html=True)
 
     st.markdown('<h2 class="results-heading">Upload Team Screenshot</h2>', unsafe_allow_html=True)
-
     uploaded_file = st.file_uploader(
-        "Choose a Nintendo Switch screenshot...",
+        "Team screenshot",
         type=["png", "jpg", "jpeg"],
-        help="Upload a clear screenshot of your Pokemon team from Nintendo Switch",
+        help="A clear 1080p screenshot of the full team of six, not cropped.",
     )
-
     if uploaded_file is not None:
         st.image(uploaded_file, caption="Uploaded Team Screenshot", width="stretch")
-        st.info("Image processing functionality will be implemented soon.")
-
-    st.markdown(
-        """
-        <div class="info-block info-block--info" style="margin-top: var(--sp-6);">
-            <h4>Tips for Best Results</h4>
-            <div>
-                Use high-resolution screenshots (1080p or higher)<br>
-                Ensure Pokemon sprites are clearly visible<br>
-                Avoid blurry or cropped images<br>
-                Include the full team of 6 Pokemon when possible
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        st.info("Image processing is not built yet, so nothing was read from this screenshot.")

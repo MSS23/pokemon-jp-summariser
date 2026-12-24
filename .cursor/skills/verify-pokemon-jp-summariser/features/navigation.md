@@ -10,14 +10,14 @@ The sidebar switches between four pages and between a dark and a light look.
 
 ## How to get to it (user POV)
 
-- Use `Navigate to:` in the sidebar. On a phone, open the sidebar first.
+- Use `Page` in the sidebar. On a phone, open the sidebar first.
 - Use `Appearance` in the sidebar.
 
 ## Driving it with verify.py
 
 Run `verify.py drive navigation --run <ID>`. It does this:
 
-- **Pages.** For each page, reload, pick it under `Navigate to:` and wait for text that only it shows: `Upload Team Screenshot`, `Settings`, `Help & Guide`.
+- **Pages.** For each page, reload, pick it under `Page` and wait for text that only it shows: `Upload Team Screenshot`, `Settings`, `Help & Guide`.
 - **Theme.** On Help, choose `Light`. The app's background colour changes; both values are in the transcript.
 - **Proof.** Four screenshots, one per page and one in the light theme.
 
