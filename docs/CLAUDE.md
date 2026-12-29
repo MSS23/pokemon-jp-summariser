@@ -43,7 +43,10 @@ Live scripts (network; not run by pytest or CI, their offline tests are):
   `core.scraper`: `core/__init__.py` exports lazily (module `__getattr__`), so it never loads
   `core.analyzer` / `google.genai`. Keep it lazy. Options `--urls`, `--timeout`. Exit 1 on any failure.
 - `scripts/live_e2e.py`: scrape + text-only `analyze_article`, scored against
-  `tests/fixtures/golden/*.json` by `score_analysis()`. The analyzer is built with
+  `tests/fixtures/golden/*.json` by `score_analysis()`. `score` is still the share of name, spread,
+  game and (Champions) paste checks that passed. Alongside it, `omitted` / `unsupported` count golden
+  name, item, ability and spread facts the result left out vs filled values that differ from golden
+  (unknown golden fields skipped). The analyzer is built with
   `max_overload_retries=0` (no primary retry) but keeps the overload fallbacks, so an article is one
   request, or up to 3 when the primary is overloaded. Every `generate_content` call, fallbacks
   included, is counted (`report["gemini_attempts"]`, plus per article with `gemini_model` /
