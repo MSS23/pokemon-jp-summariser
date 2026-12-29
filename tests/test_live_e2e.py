@@ -318,6 +318,17 @@ def test_missing_item_counts_as_one_omission():
     assert scored["score"] == baseline == 1.0  # item is not part of the existing score
 
 
+def test_blank_pokemon_name_is_omitted_not_unsupported():
+    golden = _golden("yakkun_champions_mc_empoleon.json")
+    result = _result_from(golden)
+    result["pokemon_team"][0]["name"] = "Not specified"  # Empoleon left unnamed
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["omitted"] == 1
+    assert scored["omitted_list"] == [{"pokemon": "Empoleon", "field": "pokemon"}]
+    assert scored["unsupported"] == 0
+    assert scored["unsupported_list"] == []
+
+
 def test_wrong_ability_counts_as_one_unsupported_claim():
     golden = _golden("yakkun_champions_mc_empoleon.json")
     result = _result_from(golden)

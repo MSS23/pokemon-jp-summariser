@@ -119,6 +119,10 @@ def _fact_gaps(result: dict, expected: dict) -> dict:
                 note(unsupported, name, "spread", expected=want, got=_spread(got))
 
     for mon in team:
+        # A blank placeholder ("Not specified") is a missing name, already counted as an omission
+        # when the golden Pokemon was not matched. It is not an invented Pokemon.
+        if not _filled(mon.get("name")):
+            continue
         if _species_key(mon.get("name")) not in golden_keys:
             note(unsupported, mon.get("name") or "", "pokemon")
 
