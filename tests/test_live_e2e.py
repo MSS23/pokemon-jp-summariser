@@ -277,6 +277,7 @@ def test_score_perfect_champions_with_mega_names():
     assert score["score"] == 1.0
     assert all(score["names"].values()) and len(score["spreads"]) == 6 and score["game"]
     assert score["paste"] == {"level_50": True, "stat_points": True, "no_tera": True, "no_ivs": True}
+    assert score["omitted"] == 0 and score["unsupported"] == 0
 
 
 def test_score_perfect_sv_has_no_paste_check():
@@ -303,6 +304,71 @@ def test_score_partial():
     assert score["spreads"]["Gengar"] is False and score["spreads"]["Rillaboom"] is True
     assert score["game"] is False
     assert 0 < score["score"] < 1
+
+
+def test_missing_item_counts_as_one_omission():
+    golden = _golden("yakkun_champions_mc_empoleon.json")
+    result = _result_from(golden)
+    baseline = live_e2e.score_analysis(result, golden)["score"]
+    result["pokemon_team"][0]["held_item"] = "Not specified"  # Empoleon
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["omitted"] == 1
+    assert scored["omitted_list"] == [{"pokemon": "Empoleon", "field": "item"}]
+    assert scored["unsupported"] == 0
+    assert scored["score"] == baseline == 1.0  # item is not part of the existing score
+
+
+def test_blank_pokemon_name_is_omitted_not_unsupported():
+    golden = _golden("yakkun_champions_mc_empoleon.json")
+    result = _result_from(golden)
+    result["pokemon_team"][0]["name"] = "Not specified"  # Empoleon left unnamed
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["omitted"] == 1
+    assert scored["omitted_list"] == [{"pokemon": "Empoleon", "field": "pokemon"}]
+    assert scored["unsupported"] == 0
+    assert scored["unsupported_list"] == []
+
+
+def test_wrong_ability_counts_as_one_unsupported_claim():
+    golden = _golden("yakkun_champions_mc_empoleon.json")
+    result = _result_from(golden)
+    baseline = live_e2e.score_analysis(result, golden)["score"]
+    result["pokemon_team"][0]["ability"] = "Torrent"  # Empoleon, golden is Competitive
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["unsupported"] == 1
+    assert scored["unsupported_list"] == [
+        {"pokemon": "Empoleon", "field": "ability", "expected": "Competitive", "got": "Torrent"}]
+    assert scored["omitted"] == 0
+    assert scored["score"] == baseline == 1.0  # ability is not part of the existing score
+
+
+def test_unknown_golden_spread_is_skipped():
+    golden = _golden("notecom_bellbird63_ne2ad76a9686d.json")
+    result = _result_from(golden)
+    for mon in result["pokemon_team"]:
+        mon["ev_spread"] = {k: 8 for k in live_e2e.STATS}  # invented; golden spreads are all null
+        mon["ev_spread"]["total"] = 48
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["spreads"] == {}
+    assert scored["omitted"] == 0 and scored["unsupported"] == 0
+    assert all(entry["field"] != "spread" for entry in scored["omitted_list"] + scored["unsupported_list"])
+    assert scored["score"] == 1.0
+
+
+def test_existing_score_unchanged_when_item_and_ability_are_wrong():
+    golden = _golden("hatenablog_champions_soprano3yuiui.json")
+    result = _result_from(golden)
+    result["pokemon_team"] = [m for m in result["pokemon_team"] if m["name"] != "Politoed"]
+    result["pokemon_team"][0]["ev_spread"]["Speed"] = 15  # Gengar
+    result["game"] = "Scarlet/Violet"
+    partial = live_e2e.score_analysis(result, golden)
+    result["pokemon_team"][0]["held_item"] = "Leftovers"
+    result["pokemon_team"][0]["ability"] = "Levitate"
+    scored = live_e2e.score_analysis(result, golden)
+    assert scored["score"] == partial["score"]
+    assert 0 < scored["score"] < 1
+    assert scored["names"] == partial["names"] and scored["spreads"] == partial["spreads"]
+    assert scored["game"] is False
 
 
 def test_champions_paste_violations():

@@ -58,6 +58,78 @@ def _spread(mon: dict) -> dict:
         return {}
 
 
+_BLANK = {"", "not specified", "none", "unknown", "unknown pokemon", "-"}
+
+
+def _filled(value) -> str:
+    """Result text, or empty when the model left the field blank."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return "" if text.lower() in _BLANK else text
+
+
+def _same_text(got, expected) -> bool:
+    return _filled(got).casefold() == _filled(expected).casefold()
+
+
+def _spread_blank(mon: dict) -> bool:
+    """True when the result has no usable spread, or every stat is 0 (the usual 'left out' shape)."""
+    spread = _spread(mon)
+    return not spread or not any(spread.values())
+
+
+def _fact_gaps(result: dict, expected: dict) -> dict:
+    """Omitted golden facts vs unsupported result claims. Does not feed `score`.
+
+    Compared per golden Pokemon: name, item, ability, spread. A missing Pokemon is one omission;
+    a Pokemon absent from the golden team is one unsupported claim. Golden nulls (unknown) are skipped,
+    even if the result filled that field. A blank result field is omitted; a filled field that differs
+    from the golden value is unsupported.
+    """
+    team = result.get("pokemon_team") or []
+    by_species = {_species_key(m.get("name")): m for m in team}
+    golden_keys = {_species_key(m["name"]) for m in expected["pokemon"]}
+    omitted, unsupported = [], []
+
+    def note(bucket, pokemon, field, **extra):
+        bucket.append({"pokemon": pokemon, "field": field, **extra})
+
+    for mon in expected["pokemon"]:
+        name = mon["name"]
+        got = by_species.get(_species_key(name))
+        if got is None:
+            note(omitted, name, "pokemon")
+            continue
+        if mon.get("item") is not None:
+            item = got.get("held_item")
+            if not _filled(item):
+                note(omitted, name, "item")
+            elif not _same_text(item, mon["item"]):
+                note(unsupported, name, "item", expected=mon["item"], got=_filled(item))
+        if mon.get("ability") is not None:
+            ability = got.get("ability")
+            if not _filled(ability):
+                note(omitted, name, "ability")
+            elif not _same_text(ability, mon["ability"]):
+                note(unsupported, name, "ability", expected=mon["ability"], got=_filled(ability))
+        if mon.get("spread") is not None:
+            want = {k: mon["spread"][k] for k in STATS}
+            if _spread_blank(got) and any(want.values()):
+                note(omitted, name, "spread")
+            elif _spread(got) != want:
+                note(unsupported, name, "spread", expected=want, got=_spread(got))
+
+    for mon in team:
+        # A blank placeholder ("Not specified") is a missing name, already counted as an omission
+        # when the golden Pokemon was not matched. It is not an invented Pokemon.
+        if not _filled(mon.get("name")):
+            continue
+        if _species_key(mon.get("name")) not in golden_keys:
+            note(unsupported, mon.get("name") or "", "pokemon")
+
+    return {"omitted": len(omitted), "omitted_list": omitted,
+            "unsupported": len(unsupported), "unsupported_list": unsupported}
+
+
 def check_champions_paste(paste: str) -> dict:
     """Showdown paste rules for Champions: Level 50 on every set, Stat Points on the EVs: line, no Tera, no IVs."""
     blocks = [b for b in paste.split("\n\n") if b.strip() and not b.lstrip().startswith("===")]
@@ -79,6 +151,8 @@ def score_analysis(result: dict, expected: dict) -> dict:
     names: per golden Pokemon, order-insensitive, Mega forms match their base species (the golden file names the
     base species and puts the Mega Stone in item). spreads: six values, only where the golden spread is known.
     paste: Champions only, the app's own exporter (utils.utils.create_pokepaste) run on the result.
+    omitted / unsupported: separate recall vs precision counts from name, item, ability and spread (see _fact_gaps).
+    Those numbers sit beside score and do not change it.
     """
     team = result.get("pokemon_team") or []
     by_species = {_species_key(m.get("name")): m for m in team}
@@ -95,7 +169,8 @@ def score_analysis(result: dict, expected: dict) -> dict:
         paste = check_champions_paste(create_pokepaste(team))
     checks = [*names.values(), *spreads.values(), game, *(paste or {}).values()]
     return {"names": names, "spreads": spreads, "game": game, "paste": paste,
-            "score": round(sum(checks) / len(checks), 3) if checks else 0.0}
+            "score": round(sum(checks) / len(checks), 3) if checks else 0.0,
+            **_fact_gaps(result, expected)}
 
 
 def load_golden(url: str):
@@ -289,7 +364,9 @@ def _run(urls, api_key, dry_scrape, budget, scraper, analyzer_factory, out):
         model = f"{entry['gemini_model']}{' (fallback)' if entry['gemini_used_fallback'] else ''}"
         if golden:
             entry["score"] = score_analysis(result, golden)
-            out(f"analysed  score {entry['score']['score']:.2f}  {model}  {url}")
+            scored = entry["score"]
+            out(f"analysed  score {scored['score']:.2f}  omitted {scored['omitted']}  "
+                f"unsupported {scored['unsupported']}  {model}  {url}")
         else:
             out(f"analysed  (no golden file)  {model}  {url}")
 
